@@ -4,5 +4,5 @@ mysql-connector-python
 python-dotenv
 Flask-Bcrypt
 Flask-JWT-Extended
-flasgger
-
+Flasgger
+gunicorn
