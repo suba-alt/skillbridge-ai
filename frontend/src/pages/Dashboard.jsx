@@ -4,6 +4,7 @@ import { ArrowRight, Award, BookOpen, BriefcaseBusiness, Sparkles, Target } from
 import api, { getErrorMessage } from '../services/api'
 import { Loading, ErrorState } from '../components/Loading'
 import { readStoredJson } from '../utils/storage'
+import { normalizeProgressResponse } from '../services/progress'
 
 export default function Dashboard() {
   const [data, setData] = useState(null)
@@ -17,7 +18,11 @@ export default function Dashboard() {
       const [skills, progress, roles] = await Promise.all([
         api.get('/api/student/skills'), api.get('/api/progress'), api.get('/api/job-roles/')
       ])
-      setData({ skills: skills.data, progress: progress.data, roles: roles.data })
+      setData({
+        skills: skills.data,
+        progress: normalizeProgressResponse(progress.data, progress.status),
+        roles: roles.data
+      })
     } catch (err) { setError(getErrorMessage(err, 'Unable to load your dashboard')) }
     finally { setLoading(false) }
   }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CalendarDays, ExternalLink, Search } from 'lucide-react'
 import api, { getErrorMessage } from '../services/api'
 import { Loading, ErrorState } from '../components/Loading'
+import { normalizeProgressResponse } from '../services/progress'
 
 export default function Progress() {
   const [progress, setProgress] = useState([])
@@ -14,9 +15,10 @@ export default function Progress() {
   const load = async () => {
     setLoading(true); setError('')
     try {
-      const { data } = await api.get('/api/progress')
-      setProgress(data)
-      setDrafts(Object.fromEntries(data.map((item) => [item.skill_id, {
+      const response = await api.get('/api/progress')
+      const normalized = normalizeProgressResponse(response.data, response.status)
+      setProgress(normalized)
+      setDrafts(Object.fromEntries(normalized.map((item) => [item.skill_id, {
         status: item.status,
         resource_url: item.resource_url || '',
         target_date: item.target_date || ''
