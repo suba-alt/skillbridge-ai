@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Award, BookOpen, BriefcaseBusiness, Sparkles, Target } from 'lucide-react'
 import api, { getErrorMessage } from '../services/api'
 import { Loading, ErrorState } from '../components/Loading'
+import { readStoredJson } from '../utils/storage'
 
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const user = JSON.parse(localStorage.getItem('skillbridge_user') || '{}')
+  const user = readStoredJson('skillbridge_user')
 
   const load = async () => {
     setLoading(true); setError('')

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BarChart3, Eye, EyeOff, LockKeyhole, Mail, User } from 'lucide-react'
 import api, { getErrorMessage } from '../services/api'
+import { writeStoredJson } from '../utils/storage'
 
 export default function AuthPage() {
   const location = useLocation()
@@ -22,8 +23,9 @@ export default function AuthPage() {
         navigate('/login', { replace: true, state: { registered: true } })
       } else {
         const { data } = await api.post('/api/auth/login', { email: form.email, password: form.password })
+        if (!data.access_token) throw new Error('Login response did not include an access token')
         localStorage.setItem('skillbridge_token', data.access_token)
-        localStorage.setItem('skillbridge_user', JSON.stringify(data.user))
+        writeStoredJson('skillbridge_user', data.user)
         navigate('/dashboard', { replace: true })
       }
     } catch (err) {

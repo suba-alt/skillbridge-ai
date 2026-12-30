@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { BarChart3, BriefcaseBusiness, CheckCircle2, LayoutDashboard, LogOut, Menu, Sparkles, Target, X } from 'lucide-react'
 import { useState } from 'react'
+import { readStoredJson } from '../utils/storage'
 
 const navItems = [
   { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -13,7 +14,7 @@ const navItems = [
 export default function AppLayout() {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
-  const user = JSON.parse(localStorage.getItem('skillbridge_user') || '{}')
+  const user = readStoredJson('skillbridge_user')
 
   const logout = () => {
     localStorage.removeItem('skillbridge_token')
