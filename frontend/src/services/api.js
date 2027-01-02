@@ -1,9 +1,12 @@
 import axios from 'axios'
 
+const productionApiUrl = 'https://skillbridge-ai-qptz.onrender.com'
+
 const api = axios.create({
   baseURL:
     import.meta.env.VITE_API_BASE_URL ||
     import.meta.env.VITE_API_URL ||
+    (import.meta.env.PROD ? productionApiUrl : '') ||
     '',
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
