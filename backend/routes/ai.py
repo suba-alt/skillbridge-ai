@@ -250,14 +250,20 @@ def create_roadmap():
         "title, objective, skills, exercises, project, milestone, estimated_hours. "
         f"{json.dumps(context, default=str)}"
     )
+    provider_mode = "rule-based"
     try:
-        plan = ai_service.generate_json(prompt) if ai_service.configured else fallback_roadmap(context, duration)
+        if ai_service.configured:
+            plan = ai_service.generate_json(prompt)
+            provider_mode = "ai"
+        else:
+            plan = fallback_roadmap(context, duration)
     except AIServiceError:
         plan = fallback_roadmap(context, duration)
+        provider_mode = "rule-based"
 
     plan["duration_days"] = duration
     plan["role_name"] = context["analysis"]["role_name"]
-    plan["mode"] = plan.get("mode", "ai")
+    plan["mode"] = provider_mode
     milestones = plan.get("milestones")
     if not isinstance(milestones, list) or not milestones:
         return jsonify({"message": "AI returned an invalid roadmap"}), 502
@@ -279,7 +285,7 @@ def create_roadmap():
                 context["analysis"]["role_name"],
                 duration,
                 json.dumps(plan),
-                "google-gemini" if plan.get("mode") == "ai" else "rule-based"
+                "google-gemini" if provider_mode == "ai" else "rule-based"
             )
         )
         roadmap_id = cursor.lastrowid

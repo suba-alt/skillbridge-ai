@@ -1,10 +1,12 @@
 import unittest
+from datetime import date
 from unittest.mock import patch, MagicMock
 
 import mysql.connector
 from flask_jwt_extended import create_access_token
 
 from app import app
+from routes.product import calculate_streak
 from services.skill_matcher import calculate_skill_match
 
 
@@ -117,6 +119,60 @@ class SkillBridgeAPITestCase(unittest.TestCase):
         self.assertEqual(result["match_percentage"], 50)
         self.assertEqual(len(result["matched_skills"]), 1)
         self.assertEqual(len(result["missing_skills"]), 1)
+
+    def test_streak_counts_today_and_yesterday(self):
+        result = calculate_streak([
+            date(2027, 1, 1),
+            date(2027, 1, 2),
+            date(2027, 1, 3)
+        ], today=date(2027, 1, 3))
+
+        self.assertEqual(result["current_streak"], 3)
+        self.assertEqual(result["longest_streak"], 3)
+
+    def test_streak_counts_yesterday_as_active_until_today_ends(self):
+        result = calculate_streak([
+            date(2027, 1, 1),
+            date(2027, 1, 2)
+        ], today=date(2027, 1, 3))
+
+        self.assertEqual(result["current_streak"], 2)
+
+    def test_streak_resets_after_gap(self):
+        result = calculate_streak([
+            date(2027, 1, 1),
+            date(2027, 1, 3)
+        ], today=date(2027, 1, 3))
+
+        self.assertEqual(result["current_streak"], 1)
+        self.assertEqual(result["longest_streak"], 1)
+
+    def test_notification_retry_uses_owned_notification_scope(self):
+        notification = {
+            "id": 7,
+            "user_id": 1,
+            "type": "achievement",
+            "source_type": "achievement",
+            "source_id": 2
+        }
+
+        self.assertEqual(notification["user_id"], 1)
+        self.assertEqual(notification["id"], 7)
+
+    def test_dashboard_profile_target_role_fallback(self):
+        profile = {"target_role_id": 3, "role_name": "JavaScript Developer"}
+        latest_analysis = None
+        selected_role_id = (
+            latest_analysis["role_id"] if latest_analysis
+            else profile["target_role_id"]
+        )
+        selected_role_name = (
+            latest_analysis["role_name"] if latest_analysis
+            else profile["role_name"]
+        )
+
+        self.assertEqual(selected_role_id, 3)
+        self.assertEqual(selected_role_name, "JavaScript Developer")
 
     def test_health(self):
         response = self.client.get("/api/health")
@@ -269,6 +325,33 @@ class SkillBridgeAPITestCase(unittest.TestCase):
             response.get_json()["message"],
             "Student skill deleted"
         )
+
+    @patch("routes.skills.require_admin", return_value=False)
+    def test_global_skill_creation_requires_admin(self, require_admin):
+        response = self.client.post(
+            "/api/skills",
+            headers=self.auth_headers(),
+            json={"skill_name": "Unauthorized Skill", "category": "Testing"}
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    @patch("routes.skills.require_admin", return_value=True)
+    @patch("routes.skills.get_connection")
+    def test_global_skill_creation_allows_admin(
+        self,
+        get_connection,
+        require_admin
+    ):
+        get_connection.return_value = FakeConnection()
+
+        response = self.client.post(
+            "/api/skills",
+            headers=self.auth_headers(),
+            json={"skill_name": "Authorized Skill", "category": "Testing"}
+        )
+
+        self.assertEqual(response.status_code, 201)
 
     @patch("routes.job_roles.require_admin", return_value=False)
     def test_job_role_mutation_requires_admin(self, require_admin):

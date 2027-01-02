@@ -43,6 +43,22 @@ def notify(cursor, user_id, notification_type, title, message, source_type, sour
     )
 
 
+def notification_exists(cursor, user_id, notification_type, source_type, source_id):
+    cursor.execute(
+        """
+        SELECT id
+        FROM notifications
+        WHERE user_id = %s
+          AND type = %s
+          AND source_type = %s
+          AND source_id = %s
+        LIMIT 1
+        """,
+        (user_id, notification_type, source_type, source_id)
+    )
+    return cursor.fetchone() is not None
+
+
 def award(cursor, user_id, code):
     cursor.execute(
         """
@@ -51,6 +67,71 @@ def award(cursor, user_id, code):
         """,
         (user_id, code)
     )
+
+
+def award_roadmap_complete(cursor, user_id):
+    cursor.execute(
+        """
+        SELECT ar.id
+        FROM ai_roadmaps ar
+        WHERE ar.user_id = %s
+          AND NOT EXISTS (
+              SELECT 1
+              FROM ai_roadmap_milestones arm
+              WHERE arm.roadmap_id = ar.id
+                AND arm.user_id = %s
+                AND arm.completed = FALSE
+          )
+          AND EXISTS (
+              SELECT 1
+              FROM ai_roadmap_milestones arm
+              WHERE arm.roadmap_id = ar.id
+                AND arm.user_id = %s
+          )
+        LIMIT 1
+        """,
+        (user_id, user_id, user_id)
+    )
+    if cursor.fetchone():
+        award(cursor, user_id, "roadmap_complete")
+
+
+def calculate_streak(activity_dates, today=None):
+    dates = sorted(set(activity_dates))
+    if not dates:
+        return {
+            "current_streak": 0,
+            "longest_streak": 0,
+            "active_days": [],
+            "last_activity_date": None
+        }
+
+    longest = current = 1
+    previous = dates[0]
+    for activity_date in dates[1:]:
+        if (activity_date - previous).days == 1:
+            current += 1
+        else:
+            longest = max(longest, current)
+            current = 1
+        previous = activity_date
+    longest = max(longest, current)
+
+    today = today or datetime.now(timezone.utc).date()
+    date_set = set(dates)
+    current_streak = 0
+    cursor_date = today if today in date_set else today - timedelta(days=1)
+    if dates[-1] == today or dates[-1] == today - timedelta(days=1):
+        while cursor_date in date_set:
+            current_streak += 1
+            cursor_date -= timedelta(days=1)
+
+    return {
+        "current_streak": current_streak,
+        "longest_streak": longest,
+        "active_days": [item.isoformat() for item in dates],
+        "last_activity_date": dates[-1].isoformat()
+    }
 
 
 @product_bp.route("/product/profile", methods=["GET", "PUT"])
@@ -150,18 +231,7 @@ def achievements():
         if completed_goals >= 1:
             award(cursor, user_id, "first_goal")
         if roadmap_count and completed_milestones:
-            cursor.execute(
-                """
-                SELECT COUNT(*) AS total,
-                       SUM(CASE WHEN completed THEN 1 ELSE 0 END) AS completed
-                FROM ai_roadmap_milestones
-                WHERE user_id = %s
-                """,
-                (user_id,)
-            )
-            totals = cursor.fetchone()
-            if totals["total"] and totals["total"] == totals["completed"]:
-                award(cursor, user_id, "roadmap_complete")
+            award_roadmap_complete(cursor, user_id)
         if interview_count >= 1:
             award(cursor, user_id, "first_interview")
         if interview_count >= 5:
@@ -183,6 +253,14 @@ def achievements():
             (user_id,)
         )
         for item in cursor.fetchall():
+            if notification_exists(
+                cursor,
+                user_id,
+                "achievement",
+                "achievement",
+                item["achievement_id"]
+            ):
+                continue
             notify(
                 cursor,
                 user_id,
@@ -342,6 +420,13 @@ def record_activity():
         if isinstance(goal_id, bool) or not isinstance(goal_id, int) or goal_id <= 0:
             return jsonify({"message": "Valid goal_id is required"}), 400
 
+    if source_id is not None and (
+        isinstance(source_id, bool)
+        or not isinstance(source_id, int)
+        or source_id <= 0
+    ):
+        return jsonify({"message": "Valid source_id is required"}), 400
+
     conn = None
     cursor = None
     try:
@@ -457,26 +542,9 @@ def streak():
                 "last_activity_date": None
             }), 200
 
-        longest = current = 1
-        previous = dates[0]
-        for activity_date in dates[1:]:
-            gap = (activity_date - previous).days
-            if gap == 1:
-                current += 1
-            else:
-                longest = max(longest, current)
-                current = 1
-            previous = activity_date
-        longest = max(longest, current)
-        today = datetime.now(timezone.utc).date()
-        last = dates[-1]
-        current_streak = 0
-        cursor_date = today
-        date_set = set(dates)
-        if last == today or last == today - timedelta(days=1):
-            while cursor_date in date_set:
-                current_streak += 1
-                cursor_date -= timedelta(days=1)
+        streak_result = calculate_streak(dates)
+        longest = streak_result["longest_streak"]
+        current_streak = streak_result["current_streak"]
 
         cursor.execute(
             """
@@ -494,8 +562,8 @@ def streak():
         return jsonify({
             "current_streak": current_streak,
             "longest_streak": longest,
-            "active_days": [item.isoformat() for item in dates],
-            "last_activity_date": dates[-1].isoformat()
+            "active_days": streak_result["active_days"],
+            "last_activity_date": streak_result["last_activity_date"]
         }), 200
     except mysql.connector.Error:
         return jsonify({"message": "Unable to calculate learning streak"}), 500

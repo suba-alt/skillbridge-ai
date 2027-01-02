@@ -78,7 +78,8 @@ export default function AchievementsGoals() {
         skill_id: skillIds[0] || null,
         duration_hours: Number(activityHours),
         source_type: 'manual',
-        source_id: null
+        source_id: null,
+        goal_id: goals[0]?.id || null
       })
       await load()
     } catch (err) {

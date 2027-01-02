@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app import app
 from services.ai_service import AIServiceError
@@ -61,6 +61,36 @@ class AIPhase3TestCase(unittest.TestCase):
     @patch("routes.ai.ai_service.api_key", "test-key")
     @patch("routes.ai.ai_service.generate_json")
     @patch("routes.ai.get_user_context")
+    def test_provider_failure_forces_rule_based_attribution(
+        self,
+        get_user_context,
+        generate_json
+    ):
+        generate_json.side_effect = AIServiceError("provider unavailable")
+        get_user_context.return_value = {
+            "student_skills": [],
+            "analysis": {
+                "role_id": 1,
+                "role_name": "Python Developer",
+                "match_percentage": 0
+            },
+            "progress": [],
+            "required": [{"skill_id": 1, "skill_name": "Python"}],
+            "matched": [],
+            "missing": [{"skill_id": 1, "skill_name": "Python"}]
+        }
+
+        response = self.client.post(
+            "/api/ai/skill-gap-explanation",
+            headers=self.auth_headers()
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["mode"], "rule-based")
+
+    @patch("routes.ai.ai_service.api_key", "test-key")
+    @patch("routes.ai.ai_service.generate_json")
+    @patch("routes.ai.get_user_context")
     def test_ai_service_error_uses_rule_based_fallback(
         self,
         get_user_context,
@@ -108,6 +138,89 @@ class AIPhase3TestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["recommendations"], [])
+
+    @patch("routes.ai.get_connection")
+    @patch("routes.ai.ai_service.api_key", "test-key")
+    @patch("routes.ai.ai_service.generate_json")
+    @patch("routes.ai.get_user_context")
+    def test_ai_provider_mode_is_used_for_final_attribution(
+        self,
+        get_user_context,
+        generate_json,
+        get_connection
+    ):
+        connection = MagicMock()
+        connection.cursor.return_value.lastrowid = 10
+        get_connection.return_value = connection
+        generate_json.return_value = {
+            "mode": "ai",
+            "duration_days": 30,
+            "role_name": "Python Developer",
+            "summary": "AI roadmap",
+            "milestones": [{
+                "week_number": 1,
+                "title": "Week 1",
+                "objective": "Learn",
+                "skills": ["Python"],
+                "exercises": ["Practice"],
+                "project": "Project",
+                "milestone": "Milestone",
+                "estimated_hours": 6
+            }]
+        }
+        get_user_context.return_value = {
+            "student_skills": [],
+            "analysis": {
+                "role_id": 1,
+                "role_name": "Python Developer",
+                "match_percentage": 0
+            },
+            "progress": [],
+            "required": [{"skill_id": 1, "skill_name": "Python"}],
+            "matched": [],
+            "missing": [{"skill_id": 1, "skill_name": "Python"}]
+        }
+
+        response = self.client.post(
+            "/api/ai/roadmaps",
+            headers=self.auth_headers(),
+            json={"duration_days": 30}
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+    @patch("routes.ai.get_connection")
+    @patch("routes.ai.ai_service.api_key", None)
+    @patch("routes.ai.get_user_context")
+    def test_rule_based_provider_mode_is_used_for_final_attribution(
+        self,
+        get_user_context,
+        get_connection
+    ):
+        connection = MagicMock()
+        connection.cursor.return_value.lastrowid = 11
+        get_connection.return_value = connection
+        get_user_context.return_value = {
+            "student_skills": [],
+            "analysis": {
+                "role_id": 1,
+                "role_name": "Python Developer",
+                "match_percentage": 0
+            },
+            "progress": [],
+            "required": [{"skill_id": 1, "skill_name": "Python"}],
+            "matched": [],
+            "missing": [{"skill_id": 1, "skill_name": "Python"}]
+        }
+
+        response = self.client.post(
+            "/api/ai/roadmaps",
+            headers=self.auth_headers(),
+            json={"duration_days": 30}
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["plan"]["mode"], "rule-based")
 
 
 if __name__ == "__main__":

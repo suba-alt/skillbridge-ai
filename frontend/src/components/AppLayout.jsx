@@ -49,13 +49,13 @@ export default function AppLayout() {
     } catch {
       // Keep the notification visible when marking it read fails.
     }
+  }
 
-    const retryNotifications = () => {
-      setNotificationError('')
-      api.get('/api/product/notifications')
-        .then(({ data }) => setNotifications(data.notifications || []))
-        .catch(() => setNotificationError('Notifications could not be loaded.'))
-    }
+  const retryNotifications = () => {
+    setNotificationError('')
+    api.get('/api/product/notifications')
+      .then(({ data }) => setNotifications(data.notifications || []))
+      .catch(() => setNotificationError('Notifications could not be loaded.'))
   }
 
   const logout = () => {

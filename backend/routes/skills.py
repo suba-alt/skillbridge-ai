@@ -7,6 +7,21 @@ import mysql.connector
 skills_bp = Blueprint("skills", __name__)
 
 
+def require_admin(user_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT is_admin FROM users WHERE id = %s",
+            (user_id,)
+        )
+        row = cursor.fetchone()
+        return bool(row and row[0])
+    finally:
+        cursor.close()
+        conn.close()
+
+
 @skills_bp.route("/student/skills/<int:skill_id>", methods=["DELETE"])
 @jwt_required()
 def delete_student_skill(skill_id):
@@ -179,6 +194,12 @@ def add_skill():
     """
 
     data = request.get_json(silent=True)
+
+    if not require_admin(int(get_jwt_identity())):
+        return jsonify({
+            "status": "error",
+            "message": "Administrator access required"
+        }), 403
 
     if not isinstance(data, dict):
         return jsonify({
