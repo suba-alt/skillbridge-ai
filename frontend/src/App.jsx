@@ -6,6 +6,7 @@ import Skills from './pages/Skills'
 import Roles from './pages/Roles'
 import Analysis from './pages/Analysis'
 import Progress from './pages/Progress'
+import AIWorkspace from './pages/AIWorkspace'
 
 function ProtectedRoute({ children }) {
   return localStorage.getItem('skillbridge_token') ? children : <Navigate to="/login" replace />
@@ -22,6 +23,7 @@ export default function App() {
         <Route path="/roles" element={<Roles />} />
         <Route path="/analysis" element={<Analysis />} />
         <Route path="/progress" element={<Progress />} />
+        <Route path="/ai" element={<AIWorkspace />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
