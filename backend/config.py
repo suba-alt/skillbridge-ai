@@ -12,4 +12,8 @@ class Config:
 
     JWT_ACCESS_TOKEN_EXPIRES = 3600
 
+    JWT_TOKEN_LOCATION = ["headers"]
+
+    JWT_HEADER_TYPE = "Bearer"
+
     JSON_SORT_KEYS = False

@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { BarChart3, BriefcaseBusiness, CheckCircle2, LayoutDashboard, LogOut, Menu, MessageSquareText, Sparkles, Target, UserRoundSearch, X } from 'lucide-react'
+import { Award, BarChart3, BriefcaseBusiness, CheckCircle2, LayoutDashboard, LogOut, Menu, MessageSquareText, Settings, Sparkles, Target, UserRoundSearch, X } from 'lucide-react'
 import { useState } from 'react'
 import { readStoredJson } from '../utils/storage'
 
@@ -12,6 +12,9 @@ const navItems = [
   { to: '/ai', label: 'AI Career Coach', icon: MessageSquareText },
   { to: '/career-comparison', label: 'Career Comparison', icon: UserRoundSearch },
   { to: '/interview', label: 'Interview Prep', icon: BriefcaseBusiness },
+  { to: '/achievements', label: 'Achievements', icon: Award },
+  { to: '/goals', label: 'Weekly Goals', icon: CheckCircle2 },
+  { to: '/profile', label: 'Profile & Settings', icon: Settings },
 ]
 
 export default function AppLayout() {

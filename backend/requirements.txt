@@ -6,3 +6,4 @@ Flask-Bcrypt
 Flask-JWT-Extended
 Flasgger
 gunicorn
+Flask-Limiter

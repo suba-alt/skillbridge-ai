@@ -1,10 +1,11 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
+import os
 from flasgger import Swagger
 
 from config import Config
 from database import get_connection
-from extensions import bcrypt, jwt
+from extensions import bcrypt, jwt, limiter
 
 # Import Blueprints
 from routes.auth import auth_bp
@@ -16,6 +17,7 @@ from routes.dashboard import dashboard_bp
 from routes.ai import ai_bp
 from routes.career import career_bp
 from routes.interviews import interviews_bp
+from routes.product import product_bp
 
 
 # ==========================================
@@ -28,9 +30,23 @@ app = Flask(__name__)
 app.config.from_object(Config)
 
 # Initialize extensions
-CORS(app)
+CORS(
+    app,
+    resources={r"/api/*": {
+        "origins": [
+            origin.strip()
+            for origin in os.getenv(
+                "CORS_ORIGINS",
+                "http://localhost:5173,https://skillbridge-ai-1-sirx.onrender.com"
+            ).split(",")
+            if origin.strip()
+        ]
+    }},
+    supports_credentials=False
+)
 bcrypt.init_app(app)
 jwt.init_app(app)
+limiter.init_app(app)
 
 
 # ==========================================
@@ -152,6 +168,11 @@ app.register_blueprint(
 
 app.register_blueprint(
     interviews_bp,
+    url_prefix="/api"
+)
+
+app.register_blueprint(
+    product_bp,
     url_prefix="/api"
 )
 

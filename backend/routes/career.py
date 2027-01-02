@@ -124,6 +124,23 @@ def compare_careers():
         comparisons = get_comparison(user_id, role_ids)
         if len(comparisons) != len(set(role_ids)):
             return jsonify({"message": "One or more career roles were not found"}), 404
+        conn = get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                """
+                INSERT IGNORE INTO learning_activity
+                    (user_id, activity_type, activity_date, duration_hours,
+                     source_type, source_id)
+                VALUES (%s, 'CareerComparison', CURRENT_DATE, 0,
+                        'career_comparison', %s)
+                """,
+                (user_id, role_ids[0])
+            )
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
         return jsonify({
             "calculation": "Matched required skills / total required skills × 100",
             "comparisons": comparisons,

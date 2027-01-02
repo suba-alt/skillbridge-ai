@@ -9,6 +9,8 @@ import Progress from './pages/Progress'
 import AIWorkspace from './pages/AIWorkspace'
 import CareerComparison from './pages/CareerComparison'
 import InterviewPreparation from './pages/InterviewPreparation'
+import AchievementsGoals from './pages/AchievementsGoals'
+import ProfileSettings from './pages/ProfileSettings'
 
 function ProtectedRoute({ children }) {
   return localStorage.getItem('skillbridge_token') ? children : <Navigate to="/login" replace />
@@ -28,6 +30,9 @@ export default function App() {
         <Route path="/ai" element={<AIWorkspace />} />
         <Route path="/career-comparison" element={<CareerComparison />} />
         <Route path="/interview" element={<InterviewPreparation />} />
+        <Route path="/achievements" element={<AchievementsGoals />} />
+        <Route path="/goals" element={<AchievementsGoals />} />
+        <Route path="/profile" element={<ProfileSettings />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

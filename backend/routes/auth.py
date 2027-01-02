@@ -4,13 +4,16 @@ import mysql.connector
 from database import get_connection
 from extensions import bcrypt
 from validation import clean_string, valid_email
+from extensions import limiter
 
 # Blueprint prefix is configured in app.py
 auth_bp = Blueprint("auth", __name__)
 
 
+
 # REGISTER
 @auth_bp.route("/register", methods=["POST"])
+@limiter.limit("10 per hour")
 def register():
     """
     Register a new user
@@ -50,6 +53,7 @@ def register():
     name = clean_string(data.get("name"), 100)
     email = data.get("email")
     password = data.get("password")
+    password_confirmation = data.get("password_confirmation")
 
     if not name:
         return jsonify({
@@ -66,6 +70,11 @@ def register():
     if not isinstance(password, str) or len(password) < 8 or len(password) > 128:
         return jsonify({
             "message": "Password must contain 8 to 128 characters"
+        }), 400
+
+    if password_confirmation is not None and password_confirmation != password:
+        return jsonify({
+            "message": "Password confirmation does not match"
         }), 400
 
     conn = None
@@ -126,6 +135,7 @@ def register():
 
 # LOGIN
 @auth_bp.route("/login", methods=["POST"])
+@limiter.limit("20 per hour")
 def login():
     """
     Login user and generate JWT token
