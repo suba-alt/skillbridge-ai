@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
+import mysql.connector
 from flask_jwt_extended import create_access_token
 
 from app import app
@@ -75,15 +76,142 @@ class SkillBridgeAPITestCase(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 400)
 
+    @patch("routes.auth.bcrypt.generate_password_hash", return_value=b"hashed")
+    @patch("routes.auth.get_connection")
+    def test_register_success(self, get_connection, generate_password_hash):
+        get_connection.return_value = FakeConnection(
+            cursor=FakeCursor(fetchone=None)
+        )
+
+        response = self.client.post("/api/auth/register", json={
+            "name": "Alex Morgan",
+            "email": "alex@example.com",
+            "password": "password123"
+        })
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["user_id"], 123)
+
+    @patch("routes.auth.get_connection")
+    def test_register_duplicate_email(self, get_connection):
+        get_connection.return_value = FakeConnection(
+            cursor=FakeCursor(fetchone={"id": 7})
+        )
+
+        response = self.client.post("/api/auth/register", json={
+            "name": "Alex Morgan",
+            "email": "alex@example.com",
+            "password": "password123"
+        })
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Email already registered"
+        )
+
     def test_login_requires_valid_fields(self):
         response = self.client.post("/api/auth/login", json={
             "email": "bad", "password": ""
         })
         self.assertEqual(response.status_code, 400)
 
+    @patch("routes.auth.get_connection")
+    def test_login_unknown_email(self, get_connection):
+        get_connection.return_value = FakeConnection(
+            cursor=FakeCursor(fetchone=None)
+        )
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "unknown@example.com",
+            "password": "password123"
+        })
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Invalid email or password"
+        )
+
+    @patch("routes.auth.bcrypt.check_password_hash", return_value=False)
+    @patch("routes.auth.get_connection")
+    def test_login_incorrect_password(
+        self,
+        get_connection,
+        check_password_hash
+    ):
+        get_connection.return_value = FakeConnection(cursor=FakeCursor(fetchone={
+            "id": 7,
+            "name": "Alex Morgan",
+            "email": "alex@example.com",
+            "password_hash": "hashed"
+        }))
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "alex@example.com",
+            "password": "wrong-password"
+        })
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Invalid email or password"
+        )
+
+    @patch("routes.auth.get_connection")
+    def test_login_database_failure_is_safe(self, get_connection):
+        get_connection.side_effect = mysql.connector.Error("database unavailable")
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "alex@example.com",
+            "password": "password123"
+        })
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Database error occurred"
+        )
+
+    @patch("routes.auth.bcrypt.check_password_hash", return_value=True)
+    @patch("routes.auth.get_connection")
+    def test_login_returns_access_token_and_user(self, get_connection, check_password_hash):
+        get_connection.return_value = FakeConnection(cursor=FakeCursor(fetchone={
+            "id": 7,
+            "name": "Alex Morgan",
+            "email": "alex@example.com",
+            "password_hash": "hashed"
+        }))
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "alex@example.com",
+            "password": "password123"
+        })
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn("access_token", payload)
+        self.assertEqual(payload["user"], {
+            "id": 7,
+            "name": "Alex Morgan",
+            "email": "alex@example.com"
+        })
+
     def test_student_skills_requires_authentication(self):
         response = self.client.get("/api/student/skills")
         self.assertIn(response.status_code, (401, 422))
+
+    def test_jwt_protected_endpoint_accepts_valid_token(self):
+        response = self.client.put(
+            "/api/progress",
+            headers=self.auth_headers(),
+            json={
+                "skill_id": 0,
+                "status": "Completed"
+            }
+        )
+
+        self.assertEqual(response.status_code, 400)
 
     def test_analysis_requires_authentication(self):
         response = self.client.post("/api/analysis", json={"role_id": 1})

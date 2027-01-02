@@ -24,7 +24,11 @@ def get_connection():
     ca_path = os.getenv("DB_SSL_CA")
 
     if ca_path:
-        config["ssl_ca"] = ca_path
+        ca_path = Path(ca_path)
+        if not ca_path.is_absolute():
+            ca_path = BASE_DIR / ca_path
+
+        config["ssl_ca"] = str(ca_path)
         config["ssl_verify_cert"] = True
         config["ssl_verify_identity"] = True
 

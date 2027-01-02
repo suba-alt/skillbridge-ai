@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import create_access_token
 import mysql.connector
 from database import get_connection
@@ -69,6 +69,7 @@ def register():
         }), 400
 
     conn = None
+    cursor = None
 
     try:
         conn = get_connection()
@@ -111,11 +112,14 @@ def register():
             return jsonify({
                 "message": "Email already registered"
             }), 409
+        current_app.logger.exception("Registration database error")
         return jsonify({
             "message": "Database error occurred"
         }), 500
 
     finally:
+        if cursor:
+            cursor.close()
         if conn:
             conn.close()
 
@@ -165,6 +169,7 @@ def login():
     email = email.strip().lower()
 
     conn = None
+    cursor = None
 
     try:
         conn = get_connection()
@@ -199,10 +204,13 @@ def login():
         }), 200
 
     except mysql.connector.Error:
+        current_app.logger.exception("Login database error")
         return jsonify({
             "message": "Database error occurred"
         }), 500
 
     finally:
+        if cursor:
+            cursor.close()
         if conn:
             conn.close()
