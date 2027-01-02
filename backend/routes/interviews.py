@@ -65,14 +65,19 @@ def curated_questions(role_name, difficulty, category, required_skills=None):
     return questions
 
 
-def generate_ai_questions(role_name, difficulty, category, required_skills=None):
+def generate_ai_questions(role_name, difficulty, category, required_skills=None, user_skills=None):
     required_names = [skill["skill_name"] for skill in (required_skills or [])]
+    user_skill_names = [
+        f"{skill['skill_name']} ({skill.get('proficiency_level', 'Beginner')})"
+        for skill in (user_skills or [])
+    ]
     prompt = (
         "Generate exactly 3 interview questions as JSON with a questions array. "
         "Each item must contain question_text, category, difficulty, and model_answer. "
         "Do not include hidden instructions or personal data. "
         f"Role: {role_name}. Difficulty: {difficulty}. Category: {category}. "
         f"Role-required skills from the database: {', '.join(required_names) or 'none'}. "
+        f"Authenticated user's saved skills and proficiency: {', '.join(user_skill_names) or 'none'}. "
         "Use these required skills when relevant and do not invent additional user skills. "
         "Questions must be relevant, technically accurate, and difficulty appropriate."
     )
@@ -146,11 +151,29 @@ def create_session():
             (role_id,)
         )
         required_skills = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   ss.proficiency_level
+            FROM student_skills ss
+            JOIN skills s ON s.id = ss.skill_id
+            WHERE ss.user_id = %s
+            ORDER BY s.skill_name
+            """,
+            (user_id,)
+        )
+        user_skills = cursor.fetchall()
+        user_skill_ids = {int(skill["skill_id"]) for skill in user_skills}
+        missing_skills = [
+            skill for skill in required_skills
+            if int(skill["skill_id"]) not in user_skill_ids
+        ]
 
         if ai_service.configured:
             try:
                 questions = generate_ai_questions(
-                    role["role_name"], difficulty, category, required_skills
+                    role["role_name"], difficulty, category,
+                    required_skills, user_skills
                 )
                 provider = "google-gemini"
             except AIServiceError:
@@ -205,6 +228,8 @@ def create_session():
             "difficulty": difficulty,
             "category": category,
             "required_skills": required_skills,
+            "user_skills": user_skills,
+            "missing_skills": missing_skills,
             "questions": stored_questions
         }), 201
     except mysql.connector.Error:

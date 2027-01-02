@@ -5,6 +5,7 @@ import mysql.connector
 
 from database import get_connection
 from services.ai_service import AIServiceError, ai_service
+from services.career_intelligence import build_role_recommendations
 
 
 ai_bp = Blueprint("ai", __name__)
@@ -103,49 +104,7 @@ def get_user_context(user_id):
                 "total_required": len(required),
                 "matched_skills": len(matched)
             }
-        cursor.execute(
-            """
-            SELECT jr.id AS role_id, jr.role_name, jr.description,
-                   s.id AS skill_id, s.skill_name, s.category
-            FROM job_roles jr
-            LEFT JOIN role_skills rs ON rs.role_id = jr.id
-            LEFT JOIN skills s ON s.id = rs.skill_id
-            ORDER BY jr.role_name, s.skill_name
-            """
-        )
-        role_rows = cursor.fetchall()
-        role_map = {}
-        for row in role_rows:
-            role = role_map.setdefault(row["role_id"], {
-                "role_id": row["role_id"],
-                "role_name": row["role_name"],
-                "description": row["description"],
-                "required": []
-            })
-            if row["skill_id"] is not None:
-                role["required"].append({
-                    "skill_id": row["skill_id"],
-                    "skill_name": row["skill_name"],
-                    "category": row["category"]
-                })
-        role_recommendations = []
-        for role in role_map.values():
-            role_required = role["required"]
-            role_ids = {int(item["skill_id"]) for item in role_required}
-            role_matched = [item for item in role_required if int(item["skill_id"]) in student_ids]
-            role_missing = [item for item in role_required if int(item["skill_id"]) not in student_ids]
-            role_recommendations.append({
-                "role_id": role["role_id"],
-                "role_name": role["role_name"],
-                "readiness_percentage": round((len(role_matched) / len(role_required)) * 100, 2) if role_required else 0,
-                "matching_skills": [item["skill_name"] for item in role_matched],
-                "missing_skills": [item["skill_name"] for item in role_missing],
-                "additional_skills": [item["skill_name"] for item in student_skills if int(item["skill_id"]) not in role_ids],
-                "required_count": len(role_required),
-                "matched_count": len(role_matched),
-                "missing_count": len(role_missing)
-            })
-        role_recommendations.sort(key=lambda item: item["readiness_percentage"], reverse=True)
+        role_recommendations = build_role_recommendations(cursor, student_skills)
         return {
             "student_skills": student_skills,
             "analysis": analysis,
@@ -203,6 +162,66 @@ def fallback_skill_explanation(context):
     }
 
 
+def validate_skill_gap_explanation(payload, context):
+    """Validate provider output before it can be returned to the client."""
+    if not isinstance(payload, dict):
+        raise AIServiceError("AI returned a non-object skill-gap explanation")
+
+    top_level = {"mode", "title", "summary", "matched", "missing", "additional", "next_steps"}
+    if set(payload) != top_level:
+        raise AIServiceError("AI returned an unexpected skill-gap schema")
+    if payload["mode"] not in {"ai", "rule-based"}:
+        raise AIServiceError("AI returned an invalid explanation mode")
+
+    def bounded_text(value, field, maximum=1000):
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > maximum:
+            raise AIServiceError(f"AI returned an invalid {field}")
+        return value.strip()
+
+    title = bounded_text(payload["title"], "title", 200)
+    summary = bounded_text(payload["summary"], "summary", 1000)
+    allowed = {
+        "matched": {item["skill_name"].strip().lower() for item in context.get("matched", [])},
+        "missing": {item["skill_name"].strip().lower() for item in context.get("missing", [])},
+        "additional": {item["skill_name"].strip().lower() for item in context.get("additional", [])},
+    }
+
+    def validate_items(field, required_fields, max_items=100):
+        items = payload[field]
+        if not isinstance(items, list) or len(items) > max_items:
+            raise AIServiceError(f"AI returned invalid {field}")
+        validated = []
+        for item in items:
+            if not isinstance(item, dict) or set(item) != set(required_fields):
+                raise AIServiceError(f"AI returned invalid {field} item")
+            skill = bounded_text(item["skill"], f"{field} skill", 120)
+            if skill.lower() not in allowed[field]:
+                raise AIServiceError(f"AI returned an unverified {field} skill")
+            result = {"skill": skill}
+            for required_field in required_fields:
+                if required_field != "skill":
+                    result[required_field] = bounded_text(item[required_field], required_field, 500)
+            validated.append(result)
+        return validated
+
+    next_steps = payload["next_steps"]
+    if (
+        not isinstance(next_steps, list)
+        or not 1 <= len(next_steps) <= 20
+        or not all(isinstance(step, str) and 0 < len(step.strip()) <= 300 for step in next_steps)
+    ):
+        raise AIServiceError("AI returned invalid next_steps")
+    return {
+        "mode": payload["mode"],
+        "title": title,
+        "summary": summary,
+        "matched": validate_items("matched", ("skill", "explanation")),
+        "missing": validate_items("missing", ("skill", "why_it_matters", "priority")),
+        "additional": validate_items("additional", ("skill", "explanation")),
+        "next_steps": [step.strip() for step in next_steps],
+    }
+
+
 def fallback_roadmap(context, duration_days):
     missing = context["missing"]
     role_name = context["analysis"]["role_name"] if context["analysis"] else "your career goal"
@@ -243,9 +262,24 @@ def fallback_recommendations(context):
         return [
             {
                 **item,
+                "matching_skills": [
+                    skill["skill_name"] if isinstance(skill, dict) else skill
+                    for skill in item.get("matched_skills", [])
+                ],
+                "missing_skills": [
+                    skill["skill_name"] if isinstance(skill, dict) else skill
+                    for skill in item.get("missing_skills", [])
+                ],
+                "additional_skills": [
+                    skill["skill_name"] if isinstance(skill, dict) else skill
+                    for skill in item.get("additional_skills", [])
+                ],
                 "reason": "Calculated from the authenticated profile and each role's database requirements.",
-                "next_steps": [f"Learn {skill}" for skill in item["missing_skills"]],
-                "calculation": "Matched required skills / total required skills × 100",
+                "next_steps": [
+                    f"Learn {skill['skill_name'] if isinstance(skill, dict) else skill}"
+                    for skill in item.get("missing_skills", [])
+                ],
+                "calculation": "Weighted matched requirement importance / total requirement importance × 100",
                 "source": "rule-based"
             }
             for item in context["role_recommendations"]
@@ -260,9 +294,135 @@ def fallback_recommendations(context):
         "missing_skills": [item["skill_name"] for item in missing],
         "reason": "Calculated from the latest role analysis using exact skill overlap.",
         "next_steps": [f"Learn {item['skill_name']}" for item in missing],
-        "calculation": "Matched required skills / total required skills × 100",
+        "calculation": "Weighted matched requirement importance / total requirement importance × 100",
         "source": "rule-based"
     }] if analysis else []
+
+
+def validate_role_suggestions(payload, existing_role_names, catalogue_skills):
+    """Accept only non-duplicate suggestions with catalogue-backed skills."""
+    suggestions = payload.get("suggestions") if isinstance(payload, dict) else None
+    if not isinstance(suggestions, list):
+        raise AIServiceError("AI returned invalid career suggestions")
+
+    existing = {name.strip().lower() for name in existing_role_names}
+    catalogue = {name.strip().lower(): name for name in catalogue_skills}
+    validated = []
+    seen = set(existing)
+    for item in suggestions:
+        if not isinstance(item, dict):
+            continue
+        role_name = item.get("role_name")
+        domain = item.get("domain")
+        reason = item.get("why_relevant")
+        required = item.get("required_skills")
+        if (
+            not isinstance(role_name, str) or not 1 <= len(role_name.strip()) <= 100
+            or not isinstance(domain, str) or not domain.strip()
+            or not isinstance(reason, str) or not reason.strip()
+            or not isinstance(required, list) or not required
+        ):
+            continue
+        normalized_role = role_name.strip().lower()
+        if normalized_role in seen:
+            continue
+        if any(not isinstance(skill, str) or skill.strip().lower() not in catalogue for skill in required):
+            continue
+        normalized_skills = []
+        for skill in required:
+            canonical = catalogue[skill.strip().lower()]
+            if canonical not in normalized_skills:
+                normalized_skills.append(canonical)
+        if not normalized_skills:
+            continue
+        seen.add(normalized_role)
+        validated.append({
+            "role_name": role_name.strip(),
+            "domain": domain.strip(),
+            "why_relevant": reason.strip(),
+            "required_skills": normalized_skills,
+            "source": "ai-generated-unverified"
+        })
+    return validated
+
+
+def validate_roadmap(plan, context, duration_days):
+    """Validate an AI roadmap against the authenticated role gap."""
+    if not isinstance(plan, dict):
+        return None
+    milestones = plan.get("milestones")
+    if not isinstance(milestones, list) or not milestones:
+        return None
+    allowed_skills = {
+        item["skill_name"].strip().lower() for item in context.get("missing", [])
+    }
+    validated = []
+    for item in milestones:
+        if not isinstance(item, dict):
+            return None
+        skills = item.get("skills", [])
+        exercises = item.get("exercises", [])
+        if (
+            not isinstance(item.get("week_number"), int)
+            or item["week_number"] < 1
+            or not isinstance(item.get("title"), str) or not item["title"].strip()
+            or not isinstance(item.get("objective"), str) or not item["objective"].strip()
+            or not isinstance(skills, list)
+            or not all(isinstance(skill, str) and skill.strip().lower() in allowed_skills for skill in skills)
+            or not isinstance(exercises, list)
+            or not all(isinstance(exercise, str) and exercise.strip() for exercise in exercises)
+            or not isinstance(item.get("project"), str) or not item["project"].strip()
+            or not isinstance(item.get("milestone"), str) or not item["milestone"].strip()
+            or not isinstance(item.get("estimated_hours"), (int, float))
+            or not 0 < item["estimated_hours"] <= 40
+        ):
+            return None
+        validated.append({
+            "week_number": item["week_number"],
+            "title": item["title"].strip(),
+            "objective": item["objective"].strip(),
+            "skills": [skill.strip() for skill in skills],
+            "exercises": [exercise.strip() for exercise in exercises],
+            "project": item["project"].strip(),
+            "milestone": item["milestone"].strip(),
+            "estimated_hours": item["estimated_hours"],
+        })
+    return {
+        "duration_days": duration_days,
+        "role_name": context["analysis"]["role_name"],
+        "summary": str(plan.get("summary", "Personalized learning roadmap.")).strip()[:1000],
+        "milestones": validated,
+    }
+
+
+def validate_recommendations(payload, verified_recommendations):
+    """Keep AI prose only when it maps to a verified database recommendation."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("recommendations"), list):
+        return None
+    by_name = {
+        item["role_name"].strip().lower(): item
+        for item in verified_recommendations
+    }
+    validated = []
+    for item in payload["recommendations"]:
+        if not isinstance(item, dict) or not isinstance(item.get("role_name"), str):
+            return None
+        verified = by_name.get(item["role_name"].strip().lower())
+        if not verified:
+            return None
+        reason = item.get("reason", verified["reason"])
+        next_steps = item.get("next_steps", verified["next_steps"])
+        if not isinstance(reason, str) or not reason.strip():
+            return None
+        if not isinstance(next_steps, list) or not all(isinstance(step, str) for step in next_steps):
+            return None
+        validated.append({
+            **verified,
+            "reason": reason.strip()[:1000],
+            "next_steps": [step.strip() for step in next_steps if step.strip()][:10],
+            "source": "google-gemini-validated",
+        })
+    return validated
 
 
 @ai_bp.route("/ai/status", methods=["GET"])
@@ -280,6 +440,65 @@ def ai_status():
     }), 200
 
 
+@ai_bp.route("/ai/career-discovery", methods=["POST"])
+@jwt_required()
+def career_discovery():
+    """Suggest new roles without mutating the verified role catalogue."""
+    user_id = int(get_jwt_identity())
+    context = get_user_context(user_id)
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT role_name FROM job_roles")
+        existing_roles = [row["role_name"] for row in cursor.fetchall()]
+        cursor.execute("SELECT skill_name FROM skills ORDER BY skill_name")
+        catalogue_skills = [row["skill_name"] for row in cursor.fetchall()]
+
+        if not ai_service.configured:
+            return jsonify({
+                "source": "database-rule-based",
+                "provider": "rule-based",
+                "suggestions": [],
+                "verified_recommendations": fallback_recommendations(context),
+                "message": "Gemini is not configured; verified database recommendations are shown."
+            }), 200
+
+        prompt = (
+            "Return JSON with a suggestions array. Suggest up to 5 career roles not already "
+            "in the verified catalogue. Every required skill must be copied exactly from "
+            "the provided catalogue; never invent a skill. Include role_name, domain, "
+            "why_relevant, and required_skills. Do not claim a role is verified.\n"
+            f"Authenticated profile: {json.dumps(context['student_skills'], default=str)}\n"
+            f"Verified catalogue roles: {json.dumps(existing_roles)}\n"
+            f"Allowed skill catalogue: {json.dumps(catalogue_skills)}"
+        )
+        result = ai_service.generate_json(prompt)
+        suggestions = validate_role_suggestions(result, existing_roles, catalogue_skills)
+        return jsonify({
+            "source": "google-gemini",
+            "provider": "google-gemini",
+            "suggestions": suggestions,
+            "verified_recommendations": fallback_recommendations(context)
+        }), 200
+    except AIServiceError:
+        return jsonify({
+            "source": "database-rule-based",
+            "provider": "rule-based",
+            "suggestions": [],
+            "verified_recommendations": fallback_recommendations(context),
+            "message": "Gemini was unavailable; verified database recommendations are shown."
+        }), 200
+    except mysql.connector.Error:
+        return jsonify({"message": "Unable to discover career roles"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
 @ai_bp.route("/ai/skill-gap-explanation", methods=["POST"])
 @jwt_required()
 def skill_gap_explanation():
@@ -290,11 +509,17 @@ def skill_gap_explanation():
         "Use only this verified user data. "
         f"{json.dumps(context, default=str)}"
     )
+    provider_mode = "rule-based"
     try:
-        result = ai_service.generate_json(prompt) if ai_service.configured else fallback_skill_explanation(context)
+        if ai_service.configured:
+            candidate = ai_service.generate_json(prompt)
+            result = validate_skill_gap_explanation(candidate, context)
+            provider_mode = "ai"
+        else:
+            result = fallback_skill_explanation(context)
     except AIServiceError:
         result = fallback_skill_explanation(context)
-    result["mode"] = result.get("mode", "ai")
+    result["mode"] = provider_mode
     return jsonify(result), 200
 
 
@@ -320,8 +545,12 @@ def create_roadmap():
     provider_mode = "rule-based"
     try:
         if ai_service.configured:
-            plan = ai_service.generate_json(prompt)
-            provider_mode = "ai"
+            candidate = ai_service.generate_json(prompt)
+            plan = validate_roadmap(candidate, context, duration)
+            if plan is None:
+                plan = fallback_roadmap(context, duration)
+            else:
+                provider_mode = "ai"
         else:
             plan = fallback_roadmap(context, duration)
     except AIServiceError:
@@ -504,10 +733,16 @@ def career_recommendations():
         f"{json.dumps(context, default=str)}"
     )
     try:
-        result = ai_service.generate_json(prompt) if ai_service.configured else {
+        candidate = ai_service.generate_json(prompt) if ai_service.configured else {
             "recommendations": fallback_recommendations(context),
             "source": "rule-based"
         }
+        verified = fallback_recommendations(context)
+        recommendations = validate_recommendations(candidate, verified)
+        if recommendations is None:
+            result = {"recommendations": verified, "source": "rule-based"}
+        else:
+            result = {"recommendations": recommendations, "source": "google-gemini-validated"}
     except AIServiceError:
         result = {
             "recommendations": fallback_recommendations(context),

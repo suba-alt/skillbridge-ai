@@ -3,6 +3,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 import mysql.connector
 
 from database import get_connection
+from services.readiness import calculate_readiness
 
 
 dashboard_bp = Blueprint("dashboard", __name__)
@@ -111,7 +112,9 @@ def get_dashboard():
                 """
                 SELECT s.id AS skill_id,
                        s.skill_name,
-                       s.category
+                       s.category,
+                       COALESCE(rs.required_proficiency, 'Beginner') AS required_proficiency,
+                       COALESCE(rs.importance, 3) AS importance
                 FROM role_skills rs
                 JOIN skills s ON s.id = rs.skill_id
                 WHERE rs.role_id = %s
@@ -121,15 +124,9 @@ def get_dashboard():
             )
             required_skills = cursor.fetchall()
 
-            student_ids = {int(skill["skill_id"]) for skill in student_skills}
-            matched_skills = [
-                skill for skill in required_skills
-                if int(skill["skill_id"]) in student_ids
-            ]
-            missing_skills = [
-                skill for skill in required_skills
-                if int(skill["skill_id"]) not in student_ids
-            ]
+            readiness_result = calculate_readiness(required_skills, student_skills)
+            matched_skills = readiness_result["matched_skills"]
+            missing_skills = readiness_result["missing_skills"]
             required_ids = {int(skill["skill_id"]) for skill in required_skills}
             additional_skills = [
                 skill for skill in student_skills
@@ -137,10 +134,9 @@ def get_dashboard():
             ]
 
         total_required = len(required_skills)
-        readiness_percentage = (
-            round((len(matched_skills) / total_required) * 100, 2)
-            if total_required else 0
-        )
+        readiness_percentage = calculate_readiness(
+            required_skills, student_skills
+        )["match_percentage"]
 
         if not selected_role:
             readiness_status = "No role selected"

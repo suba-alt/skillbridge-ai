@@ -75,7 +75,9 @@ def analyze_skills():
 
         cursor.execute(
             """
-            SELECT s.id AS skill_id, s.skill_name
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   COALESCE(rs.required_proficiency, 'Beginner') AS required_proficiency,
+                   COALESCE(rs.importance, 3) AS importance
             FROM role_skills rs
             JOIN skills s ON s.id = rs.skill_id
             WHERE rs.role_id = %s
@@ -87,7 +89,8 @@ def analyze_skills():
 
         cursor.execute(
             """
-            SELECT s.id AS skill_id, s.skill_name
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   ss.proficiency_level
             FROM student_skills ss
             JOIN skills s ON s.id = ss.skill_id
             WHERE ss.user_id = %s
@@ -101,6 +104,17 @@ def analyze_skills():
             required_skills,
             student_skills
         )
+        student_by_id = {
+            int(item["skill_id"]): item for item in student_skills
+        }
+        result["matched_skills"] = [
+            {
+                **item,
+                "proficiency_level": student_by_id[int(item["skill_id"])]
+                .get("proficiency_level", "Beginner")
+            }
+            for item in result["matched_skills"]
+        ]
         required_skill_ids = {int(item["skill_id"]) for item in required_skills}
         unmatched_skills = [
             item for item in student_skills

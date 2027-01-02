@@ -3,9 +3,51 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 import mysql.connector
 
 from database import get_connection
+from services.career_intelligence import build_role_recommendations
+from services.readiness import calculate_readiness
 
 
 career_bp = Blueprint("career", __name__)
+
+
+@career_bp.route("/career/recommendations", methods=["GET"])
+@jwt_required()
+def career_recommendations():
+    """Rank all catalogue roles against the authenticated user's skills."""
+    user_id = int(get_jwt_identity())
+    search = request.args.get("search", "")
+    domain = request.args.get("domain", "")
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   ss.proficiency_level
+            FROM student_skills ss
+            JOIN skills s ON s.id = ss.skill_id
+            WHERE ss.user_id = %s
+            """,
+            (user_id,)
+        )
+        student_skills = cursor.fetchall()
+        recommendations = build_role_recommendations(
+            cursor, student_skills, search=search, domain=domain
+        )
+        return jsonify({
+            "source": "database-rule-based",
+            "count": len(recommendations),
+            "recommendations": recommendations
+        }), 200
+    except mysql.connector.Error:
+        return jsonify({"message": "Unable to calculate career recommendations"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 
 def get_comparison(user_id, role_ids):
@@ -15,7 +57,9 @@ def get_comparison(user_id, role_ids):
         placeholders = ",".join(["%s"] * len(role_ids))
         cursor.execute(
             f"""
-            SELECT s.id AS skill_id, s.skill_name, s.category
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   COALESCE(rs.required_proficiency, 'Beginner') AS required_proficiency,
+                   COALESCE(rs.importance, 3) AS importance
             FROM role_skills rs
             JOIN skills s ON s.id = rs.skill_id
             WHERE rs.role_id IN ({placeholders})
@@ -89,8 +133,9 @@ def get_comparison(user_id, role_ids):
                 item for item in student_skills
                 if int(item["skill_id"]) not in required_id_set
             ]
-            total = len(required)
-            readiness = round((len(matched) / total) * 100, 2) if total else 0
+            readiness_result = calculate_readiness(required, student_skills)
+            total = readiness_result["total_required"]
+            readiness = readiness_result["match_percentage"]
             comparisons.append({
                 **role,
                 "required_skills": required,

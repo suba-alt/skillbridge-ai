@@ -42,7 +42,8 @@ def get_job_roles():
         cursor.execute(
             """
             SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
-                   s.category AS required_skill_category
+                   s.category AS required_skill_category,
+                   rs.required_proficiency, rs.importance
             FROM job_roles jr
             LEFT JOIN role_skills rs ON rs.role_id = jr.id
             LEFT JOIN skills s ON s.id = rs.skill_id
@@ -56,15 +57,24 @@ def get_job_roles():
             role = roles_by_id.setdefault(role_id, {
                 key: value for key, value in row.items()
                 if not key.startswith("required_skill_")
+                and key not in {"required_proficiency", "importance"}
             })
             role.setdefault("required_skills", [])
             if row["required_skill_id"] is not None:
                 role["required_skills"].append({
                     "skill_id": row["required_skill_id"],
                     "skill_name": row["required_skill_name"],
-                    "category": row["required_skill_category"]
+                    "category": row["required_skill_category"],
+                    "required_proficiency": row.get("required_proficiency", "Beginner"),
+                    "importance": row.get("importance", 3)
                 })
-        roles = list(roles_by_id.values())
+        search = request.args.get("search", "").strip().lower()
+        domain = request.args.get("domain", "").strip().lower()
+        roles = [
+            role for role in roles_by_id.values()
+            if (not search or search in role["role_name"].lower())
+            and (not domain or (role.get("domain") or "").lower() == domain)
+        ]
 
         cursor.close()
 
@@ -112,7 +122,8 @@ def get_job_role(role_id):
         cursor.execute(
             """
             SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
-                   s.category AS required_skill_category
+                   s.category AS required_skill_category,
+                   rs.required_proficiency, rs.importance
             FROM job_roles jr
             LEFT JOIN role_skills rs ON rs.role_id = jr.id
             LEFT JOIN skills s ON s.id = rs.skill_id
@@ -128,12 +139,15 @@ def get_job_role(role_id):
             role = {
                 key: value for key, value in rows[0].items()
                 if not key.startswith("required_skill_")
+                and key not in {"required_proficiency", "importance"}
             }
             role["required_skills"] = [
                 {
                     "skill_id": row["required_skill_id"],
                     "skill_name": row["required_skill_name"],
-                    "category": row["required_skill_category"]
+                    "category": row["required_skill_category"],
+                    "required_proficiency": row.get("required_proficiency", "Beginner"),
+                    "importance": row.get("importance", 3)
                 }
                 for row in rows if row["required_skill_id"] is not None
             ]

@@ -19,6 +19,10 @@ class Phase4TestCase(unittest.TestCase):
         response = self.client.post("/api/career/compare", json={"role_ids": [1, 2]})
         self.assertIn(response.status_code, (401, 422))
 
+    def test_career_recommendations_requires_authentication(self):
+        response = self.client.get("/api/career/recommendations")
+        self.assertIn(response.status_code, (401, 422))
+
     def test_career_comparison_validates_role_count(self):
         response = self.client.post(
             "/api/career/compare",

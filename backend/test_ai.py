@@ -3,6 +3,12 @@ from unittest.mock import MagicMock, patch
 
 from app import app
 from services.ai_service import AIServiceError
+from routes.ai import (
+    validate_role_suggestions,
+    validate_roadmap,
+    validate_recommendations,
+    validate_skill_gap_explanation,
+)
 
 
 class AIPhase3TestCase(unittest.TestCase):
@@ -15,6 +21,121 @@ class AIPhase3TestCase(unittest.TestCase):
         with app.app_context():
             token = create_access_token(identity="1")
         return {"Authorization": f"Bearer {token}"}
+
+    def explanation_context(self):
+        return {
+            "matched": [{"skill_name": "Python"}],
+            "missing": [{"skill_name": "SQL"}],
+            "additional": [{"skill_name": "Communication"}],
+        }
+
+    def valid_explanation(self):
+        return {
+            "mode": "ai",
+            "title": "Skill gap",
+            "summary": "Python is matched and SQL is the next gap.",
+            "matched": [{"skill": "Python", "explanation": "Already in the profile."}],
+            "missing": [{
+                "skill": "SQL",
+                "why_it_matters": "It is required for the target role.",
+                "priority": "High",
+            }],
+            "additional": [{
+                "skill": "Communication",
+                "explanation": "Useful beyond the selected role requirements.",
+            }],
+            "next_steps": ["Practice SQL query design."],
+        }
+
+    def test_skill_gap_explanation_accepts_valid_schema(self):
+        result = validate_skill_gap_explanation(
+            self.valid_explanation(), self.explanation_context()
+        )
+        self.assertEqual(result["missing"][0]["skill"], "SQL")
+
+    def test_skill_gap_explanation_rejects_missing_fields(self):
+        payload = self.valid_explanation()
+        del payload["summary"]
+        with self.assertRaises(AIServiceError):
+            validate_skill_gap_explanation(payload, self.explanation_context())
+
+    def test_skill_gap_explanation_rejects_invalid_types(self):
+        payload = self.valid_explanation()
+        payload["next_steps"] = "not a list"
+        with self.assertRaises(AIServiceError):
+            validate_skill_gap_explanation(payload, self.explanation_context())
+
+    def test_skill_gap_explanation_rejects_unexpected_fields(self):
+        payload = self.valid_explanation()
+        payload["untrusted_field"] = "ignore me"
+        with self.assertRaises(AIServiceError):
+            validate_skill_gap_explanation(payload, self.explanation_context())
+
+    def test_skill_gap_explanation_rejects_malformed_provider_payload(self):
+        with self.assertRaises(AIServiceError):
+            validate_skill_gap_explanation("{not-json}", self.explanation_context())
+
+    def test_role_discovery_rejects_duplicate_and_unknown_requirements(self):
+        payload = {
+            "suggestions": [
+                {
+                    "role_name": "Python Developer",
+                    "domain": "Software Development",
+                    "why_relevant": "Already verified",
+                    "required_skills": ["Python"]
+                },
+                {
+                    "role_name": "New AI Role",
+                    "domain": "Artificial Intelligence",
+                    "why_relevant": "Profile overlap",
+                    "required_skills": ["Invented Skill"]
+                },
+                {
+                    "role_name": "Verified New Role",
+                    "domain": "Artificial Intelligence",
+                    "why_relevant": "Profile overlap",
+                    "required_skills": ["Python"]
+                }
+            ]
+        }
+        suggestions = validate_role_suggestions(
+            payload,
+            ["Python Developer"],
+            ["Python"]
+        )
+        self.assertEqual([item["role_name"] for item in suggestions], ["Verified New Role"])
+        self.assertEqual(suggestions[0]["source"], "ai-generated-unverified")
+
+    def test_roadmap_validation_rejects_unknown_skills_and_malformed_tasks(self):
+        context = {
+            "analysis": {"role_name": "Python Developer"},
+            "missing": [{"skill_name": "Python"}],
+        }
+        invalid = {
+            "summary": "bad",
+            "milestones": [{
+                "week_number": 1,
+                "title": "Learn",
+                "objective": "Practice",
+                "skills": ["Invented Skill"],
+                "exercises": ["Practice"],
+                "project": "Project",
+                "milestone": "Done",
+                "estimated_hours": 6,
+            }],
+        }
+        self.assertIsNone(validate_roadmap(invalid, context, 30))
+
+    def test_recommendation_validation_requires_verified_roles(self):
+        verified = [{
+            "role_name": "Python Developer",
+            "readiness_percentage": 50,
+            "reason": "Database match",
+            "next_steps": ["Learn Python"],
+        }]
+        self.assertIsNone(validate_recommendations({
+            "recommendations": [{"role_name": "Invented Role"}]
+        }, verified))
 
     def test_ai_status_requires_authentication(self):
         response = self.client.get("/api/ai/status")
@@ -87,6 +208,31 @@ class AIPhase3TestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["mode"], "rule-based")
+
+    @patch("routes.ai.ai_service.api_key", "test-key")
+    @patch("routes.ai.ai_service.generate_json", return_value={"summary": "missing required fields"})
+    @patch("routes.ai.get_user_context")
+    def test_invalid_skill_gap_provider_output_uses_fallback(
+        self,
+        get_user_context,
+        generate_json,
+    ):
+        get_user_context.return_value = {
+            "student_skills": [],
+            "analysis": {"role_name": "Python Developer", "match_percentage": 0},
+            "progress": [],
+            "required": [{"skill_id": 1, "skill_name": "Python"}],
+            "matched": [],
+            "missing": [{"skill_id": 1, "skill_name": "Python"}],
+            "additional": [],
+        }
+        response = self.client.post(
+            "/api/ai/skill-gap-explanation",
+            headers=self.auth_headers(),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["mode"], "rule-based")
+        self.assertIn("Python", response.get_json()["missing"][0]["skill"])
 
     @patch("routes.ai.ai_service.api_key", "test-key")
     @patch("routes.ai.ai_service.generate_json")
