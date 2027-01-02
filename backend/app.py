@@ -12,6 +12,7 @@ from routes.skills import skills_bp
 from routes.job_roles import job_roles_bp
 from routes.analysis import analysis_bp
 from routes.progress import progress_bp
+from routes.dashboard import dashboard_bp
 
 
 # ==========================================
@@ -129,6 +130,11 @@ app.register_blueprint(
 app.register_blueprint(
     progress_bp,
     url_prefix="/api/progress"
+)
+
+app.register_blueprint(
+    dashboard_bp,
+    url_prefix="/api"
 )
 
 

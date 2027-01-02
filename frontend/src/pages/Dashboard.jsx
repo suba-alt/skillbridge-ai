@@ -1,38 +1,83 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Award, BookOpen, BriefcaseBusiness, Sparkles, Target, TrendingUp } from 'lucide-react'
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  BriefcaseBusiness,
+  CheckCircle2,
+  CircleDashed,
+  RefreshCw,
+  Sparkles,
+  Target,
+  TrendingUp
+} from 'lucide-react'
+import { BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import api, { getErrorMessage } from '../services/api'
 import { Loading, ErrorState } from '../components/Loading'
 import { readStoredJson } from '../utils/storage'
-import { normalizeProgressResponse } from '../services/progress'
 
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const user = readStoredJson('skillbridge_user')
 
-  const load = async () => {
-    setLoading(true); setError('')
+  const load = async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true)
+    else setLoading(true)
+    setError('')
     try {
-      const [skills, progress, roles] = await Promise.all([
-        api.get('/api/student/skills'), api.get('/api/progress'), api.get('/api/job-roles/')
-      ])
-      setData({
-        skills: skills.data,
-        progress: normalizeProgressResponse(progress.data, progress.status),
-        roles: roles.data
-      })
+      const response = await api.get('/api/dashboard')
+      setData(response.data)
     } catch (err) { setError(getErrorMessage(err, 'Unable to load your dashboard')) }
-    finally { setLoading(false) }
+    finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
   }
+
+  const weeklyActivity = useMemo(() => {
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date()
+      date.setHours(0, 0, 0, 0)
+      date.setDate(date.getDate() - (6 - index))
+      return {
+        key: date.toISOString().slice(0, 10),
+        label: date.toLocaleDateString(undefined, { weekday: 'short' }),
+        value: 0
+      }
+    })
+    const activityByDay = new Map(days.map((day) => [day.key, day]))
+    (data?.activity || []).forEach((item) => {
+      const key = new Date(item.timestamp).toISOString().slice(0, 10)
+      if (activityByDay.has(key)) activityByDay.get(key).value += 1
+    })
+    return days
+  }, [data])
+
+  const hasWeeklyActivity = weeklyActivity.some((day) => day.value > 0)
 
   useEffect(() => { load() }, [])
   if (loading) return <Loading label="Preparing your dashboard..." />
   if (error) return <ErrorState message={error} onRetry={load} />
 
-  const completed = data.progress.filter((item) => item.status === 'Completed').length
-  const inProgress = data.progress.filter((item) => item.status === 'In Progress').length
+  const readiness = data.readiness
+  const metrics = data.metrics
+  const selectedRole = data.selected_role
+  const pendingGoals = metrics.total_goals - metrics.completed_goals
+  const progressChart = [
+    { name: 'Completed', value: metrics.completed_goals },
+    { name: 'Pending', value: pendingGoals }
+  ]
+  const gapChart = [
+    { name: 'Matched', value: readiness.matched_count },
+    { name: 'Missing', value: readiness.missing_count }
+  ]
+  const proficiencyBySkill = Object.fromEntries(
+    data.student_skills.map((skill) => [skill.skill_id, skill.proficiency_level])
+  )
 
   return <div className="page">
     <section className="dashboard-hero">
@@ -41,19 +86,61 @@ export default function Dashboard() {
         <h1>Good to see you, {user.name?.split(' ')[0] || 'Student'}.</h1>
         <p>Turn your current skills into a focused career plan with a clear view of what to learn next.</p>
       </div>
-      <Link className="button hero-action" to="/roles">Explore career roles <ArrowRight size={17} /></Link>
+      <div className="hero-actions">
+        <button className="button hero-refresh" onClick={() => load(true)} disabled={refreshing}>
+          <RefreshCw size={16} className={refreshing ? 'spinning' : ''} />
+          {refreshing ? 'Refreshing...' : 'Refresh'}
+        </button>
+        <Link className="button hero-action" to="/roles">Explore career roles <ArrowRight size={17} /></Link>
+      </div>
     </section>
-    <div className="page-heading dashboard-section-heading"><div><span className="eyebrow">Your snapshot</span><h2>Career workspace</h2></div><span className="section-caption">Live data from your profile</span></div>
+    <div className="page-heading dashboard-section-heading">
+      <div><span className="eyebrow">Your snapshot</span><h2>Career workspace</h2></div>
+      <span className="section-caption">{selectedRole ? selectedRole.role_name : 'No career role selected'}</span>
+    </div>
     <div className="metric-grid">
-      <article className="metric-card"><div className="metric-icon violet"><Sparkles size={20} /></div><div><span>Skills mapped</span><strong>{data.skills.total_skills}</strong><small>Across your profile</small></div></article>
-      <article className="metric-card"><div className="metric-icon blue"><BriefcaseBusiness size={20} /></div><div><span>Career roles</span><strong>{data.roles.count}</strong><small>Available to explore</small></div></article>
-      <article className="metric-card"><div className="metric-icon amber"><BookOpen size={20} /></div><div><span>In progress</span><strong>{inProgress}</strong><small>Active learning tracks</small></div></article>
-      <article className="metric-card"><div className="metric-icon green"><Award size={20} /></div><div><span>Completed</span><strong>{completed}</strong><small>Skills completed</small></div></article>
+      <article className="metric-card"><div className="metric-icon violet"><Sparkles size={20} /></div><div><span>Total skills</span><strong>{metrics.total_skills}</strong><small>Added to your profile</small></div></article>
+      <article className="metric-card"><div className="metric-icon blue"><CheckCircle2 size={20} /></div><div><span>Matched skills</span><strong>{readiness.matched_count}</strong><small>For selected role</small></div></article>
+      <article className="metric-card"><div className="metric-icon amber"><CircleDashed size={20} /></div><div><span>Missing skills</span><strong>{readiness.missing_count}</strong><small>Role requirements</small></div></article>
+      <article className="metric-card"><div className="metric-icon green"><Award size={20} /></div><div><span>Learning progress</span><strong>{metrics.learning_progress}%</strong><small>{metrics.completed_goals} of {metrics.total_goals} goals completed</small></div></article>
     </div>
     <div className="dashboard-grid">
-      <section className="panel readiness-panel"><div className="panel-heading"><div><span className="eyebrow">Recommended next step</span><h2>Career readiness</h2></div><Link to="/analysis">Run analysis <ArrowRight size={15} /></Link></div><div className="readiness-card"><div className="readiness-ring"><Target size={27} /><strong>{data.skills.total_skills ? 'Active' : 'Start'}</strong></div><div><h3>{data.skills.total_skills ? 'Your profile is taking shape' : 'Build your skill profile'}</h3><p>{data.skills.total_skills ? 'Complete a role analysis to reveal your strongest opportunities and exact skill gaps.' : 'Add your current skills to unlock personalized career analysis.'}</p><Link className="text-link" to="/skills">Manage skills <ArrowRight size={14} /></Link></div></div></section>
-      <section className="panel activity-panel"><div className="panel-heading"><div><span className="eyebrow">Recent activity</span><h2>Learning progress</h2></div><Link to="/progress">View all <ArrowRight size={14} /></Link></div>{data.progress.length ? <div className="activity-list">{data.progress.slice(0, 4).map((item) => <div className="activity-item" key={item.skill_id}><div className="skill-avatar">{item.skill_name?.charAt(0)}</div><div><strong>{item.skill_name}</strong><span>{item.status}</span></div><div className={`status-pill ${item.status.toLowerCase().replaceAll(' ', '-')}`}>{item.status}</div></div>)}</div> : <div className="empty-state"><BookOpen size={28} /><p>No learning progress yet.</p><Link to="/roles">Choose a career role</Link></div>}</section>
+      <section className="panel readiness-panel">
+        <div className="panel-heading"><div><span className="eyebrow">Role readiness</span><h2>{selectedRole?.role_name || 'Career readiness'}</h2></div><Link to="/roles">Select role <ArrowRight size={15} /></Link></div>
+        {selectedRole && readiness.total_required ? <div className="readiness-card">
+          <div className="readiness-ring" style={{ '--readiness': `${readiness.percentage * 3.6}deg` }}>
+            <strong>{readiness.percentage}%</strong><span>{readiness.status}</span>
+          </div>
+          <div>
+            <h3>{readiness.status}</h3>
+            <p>{readiness.matched_count} of {readiness.total_required} required skills are already in your profile.</p>
+            <div className="readiness-breakdown"><span><b>{readiness.matched_count}</b> matched</span><span><b>{readiness.missing_count}</b> missing</span></div>
+          </div>
+        </div> : <div className="empty-state"><Target size={30} /><h3>{selectedRole ? 'No required skills available' : 'No career role selected'}</h3><p>{selectedRole ? 'This role does not have required skills yet.' : 'Choose a role to calculate your real readiness score.'}</p><Link to="/roles">Choose a role</Link></div>}
+      </section>
+      <section className="panel activity-panel">
+        <div className="panel-heading"><div><span className="eyebrow">Learning overview</span><h2>Progress analytics</h2></div><Link to="/progress">View all <ArrowRight size={14} /></Link></div>
+        {metrics.total_goals ? <div className="dashboard-chart">
+          <ResponsiveContainer width="100%" height={210}><BarChart data={progressChart} margin={{ top: 12, right: 8, left: -18, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eaf2" /><XAxis dataKey="name" tick={{ fontSize: 12 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} /><Tooltip /><Bar dataKey="value" fill="#6958db" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer>
+        </div> : <div className="empty-state"><BookOpen size={28} /><p>No learning goals yet.</p><Link to="/roles">Find a role to begin</Link></div>}
+      </section>
     </div>
-    <section className="insight-strip"><div className="insight-icon"><TrendingUp size={22} /></div><div><span className="eyebrow">Career insight</span><h2>Keep momentum with a role-led plan</h2><p>Choose a target role, compare it with your current skills, then turn the gaps into a manageable learning sequence.</p></div><Link className="button secondary" to="/roles">View roles <ArrowRight size={16} /></Link></section>
+    <div className="dashboard-grid phase-two-grid">
+      <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Skill gap analysis</span><h2>Role requirements</h2></div><span className="section-caption">{readiness.total_required} required</span></div>
+        {readiness.total_required ? <><div className="gap-summary"><span><b>{readiness.matched_count}</b> matched</span><span><b>{readiness.missing_count}</b> missing</span></div><div className="gap-chart"><ResponsiveContainer width="100%" height={150}><BarChart data={gapChart} layout="vertical" margin={{ left: 8, right: 24 }}><CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e8eaf2" /><XAxis type="number" allowDecimals={false} hide /><YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 12 }} /><Tooltip /><Bar dataKey="value" radius={[0, 6, 6, 0]} fill="#6958db" /></BarChart></ResponsiveContainer></div><div className="skill-gap-list">{data.skill_gap.matched.slice(0, 3).map((skill) => <div key={`matched-${skill.skill_id}`}><span className="gap-dot matched" /><div><strong>{skill.skill_name}</strong><small>{skill.category || 'General skill'} · {proficiencyBySkill[skill.skill_id] || 'Level unavailable'}</small></div><span className="matched-pill">Matched</span></div>)}{data.skill_gap.missing.slice(0, 5).map((skill, index) => <div key={`missing-${skill.skill_id}`}><span className="gap-dot" /><div><strong>{skill.skill_name}</strong><small>{skill.category || 'General skill'} · Missing</small></div><span className="priority-pill">{index < 3 ? 'High priority' : 'Next focus'}</span></div>)}</div></> : <div className="empty-state"><CircleDashed size={28} /><p>{selectedRole ? 'No required skills are configured for this role.' : 'Select a role to view the skill gap.'}</p></div>}
+      </section>
+      <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Rule-based guidance</span><h2>Recommended Next Steps</h2></div><span className="section-caption">Based on your data</span></div>
+        {data.next_actions.length ? <div className="next-actions">{data.next_actions.slice(0, 4).map((item) => <div key={`${item.type}-${item.skill_id}`}><div className="next-action-icon"><TrendingUp size={18} /></div><div><strong>{item.title}</strong><p>{item.description}</p></div><ArrowRight size={16} /></div>)}</div> : <div className="empty-state"><CheckCircle2 size={28} /><p>No next actions are needed right now.</p><span>Add skills or select a role to receive recommendations.</span></div>}
+      </section>
+    </div>
+    <div className="dashboard-grid phase-two-grid">
+      <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Recent verified events</span><h2>Career activity timeline</h2></div></div>
+        {data.activity.length ? <div className="timeline">{data.activity.map((item, index) => <div className="timeline-item" key={`${item.type}-${item.timestamp}-${index}`}><span className="timeline-dot" /><div><strong>{item.title}</strong><time>{new Date(item.timestamp).toLocaleString()}</time></div></div>)}</div> : <div className="empty-state"><Target size={28} /><p>No verified activity yet.</p><span>Skill, progress, and analysis events will appear here.</span></div>}
+      </section>
+      <section className="panel"><div className="panel-heading"><div><span className="eyebrow">Historical activity</span><h2>Weekly learning activity</h2></div><span className="section-caption">Last 7 days</span></div>
+        {hasWeeklyActivity ? <div className="dashboard-chart"><ResponsiveContainer width="100%" height={220}><BarChart data={weeklyActivity} margin={{ top: 12, right: 8, left: -18, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eaf2" /><XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} /><Tooltip /><Bar dataKey="value" fill="#6958db" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></div> : <div className="empty-state"><TrendingUp size={28} /><p>No activity recorded this week.</p><span>Verified events from the last seven days will appear here.</span></div>}
+      </section>
+    </div>
+    <section className="insight-strip"><div className="insight-icon"><TrendingUp size={22} /></div><div><span className="eyebrow">Career insight</span><h2>Keep momentum with a role-led plan</h2><p>Recommendations are rule-based and derived only from your selected role's missing skills and current learning progress.</p></div><Link className="button secondary" to="/roles">View roles <ArrowRight size={16} /></Link></section>
   </div>
 }

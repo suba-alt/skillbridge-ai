@@ -47,6 +47,37 @@ class FakeConnection:
         return True
 
 
+class DashboardCursor:
+    def __init__(self, student_skills=None, progress=None, analysis=None, required=None):
+        self.student_skills = student_skills or []
+        self.progress = progress or []
+        self.analysis = analysis
+        self.required = required or []
+        self.query_index = 0
+        self.executed = []
+
+    def execute(self, query, params=None):
+        self.executed.append((query, params))
+        self.query_index += 1
+
+    def fetchall(self):
+        if self.query_index == 1:
+            return self.student_skills
+        if self.query_index == 2:
+            return self.progress
+        if self.query_index == 4:
+            return self.required
+        return []
+
+    def fetchone(self):
+        if self.query_index == 3:
+            return self.analysis
+        return None
+
+    def close(self):
+        pass
+
+
 class SkillBridgeAPITestCase(unittest.TestCase):
     def setUp(self):
         app.config.update(TESTING=True)
@@ -261,6 +292,99 @@ class SkillBridgeAPITestCase(unittest.TestCase):
         response = self.client.get("/api/health/db")
         self.assertEqual(response.status_code, 500)
         self.assertNotIn("secret", response.get_data(as_text=True))
+
+    @patch("routes.dashboard.get_connection")
+    def test_dashboard_requires_authentication(self, get_connection):
+        response = self.client.get("/api/dashboard")
+        self.assertIn(response.status_code, (401, 422))
+
+    @patch("routes.dashboard.get_connection")
+    def test_dashboard_with_no_selected_role(self, get_connection):
+        cursor = DashboardCursor()
+        get_connection.return_value = FakeConnection(cursor=cursor)
+
+        response = self.client.get(
+            "/api/dashboard",
+            headers=self.auth_headers()
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIsNone(payload["selected_role"])
+        self.assertEqual(payload["readiness"]["percentage"], 0)
+        self.assertEqual(payload["readiness"]["status"], "No role selected")
+        self.assertEqual(payload["metrics"]["total_skills"], 0)
+
+    @patch("routes.dashboard.get_connection")
+    def test_dashboard_database_failure_is_safe(self, get_connection):
+        get_connection.side_effect = mysql.connector.Error("database unavailable")
+
+        response = self.client.get(
+            "/api/dashboard",
+            headers=self.auth_headers()
+        )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Unable to load dashboard"
+        )
+
+    @patch("routes.dashboard.get_connection")
+    def test_dashboard_uses_real_user_skill_and_progress_records(
+        self,
+        get_connection
+    ):
+        cursor = DashboardCursor(
+            student_skills=[{
+                "skill_id": 1,
+                "skill_name": "Python",
+                "category": "Programming",
+                "proficiency_level": "Intermediate",
+                "added_at": "2027-01-01T10:00:00"
+            }],
+            progress=[{
+                "skill_id": 2,
+                "skill_name": "SQL",
+                "status": "Completed",
+                "resource_url": None,
+                "target_date": None,
+                "completed_at": "2027-01-02T10:00:00",
+                "updated_at": "2027-01-02T10:00:00"
+            }],
+            analysis={
+                "analysis_id": 10,
+                "role_id": 3,
+                "role_name": "Python Developer",
+                "total_required": 2,
+                "matched_skills": 1,
+                "match_percentage": 50,
+                "created_at": "2027-01-02T09:00:00"
+            },
+            required=[
+                {"skill_id": 1, "skill_name": "Python", "category": "Programming"},
+                {"skill_id": 2, "skill_name": "SQL", "category": "Database"}
+            ]
+        )
+        get_connection.return_value = FakeConnection(cursor=cursor)
+
+        response = self.client.get(
+            "/api/dashboard",
+            headers=self.auth_headers()
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["selected_role"]["role_name"], "Python Developer")
+        self.assertEqual(payload["readiness"]["percentage"], 50)
+        self.assertEqual(payload["readiness"]["matched_count"], 1)
+        self.assertEqual(payload["readiness"]["missing_count"], 1)
+        self.assertEqual(payload["metrics"]["completed_goals"], 1)
+        self.assertEqual(payload["metrics"]["learning_progress"], 100)
+        self.assertEqual(payload["next_actions"][0]["title"], "Learn SQL")
+        self.assertEqual(cursor.executed[0][1], (1,))
+        self.assertEqual(cursor.executed[1][1], (1,))
+        self.assertEqual(cursor.executed[2][1], (1,))
 
 
 if __name__ == "__main__":

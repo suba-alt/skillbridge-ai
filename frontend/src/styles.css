@@ -175,3 +175,69 @@ body { background: var(--canvas); color: var(--ink); }
   .auth-panel { padding:18px; }
   .auth-heading h2 { font-size:27px; }
 }
+
+.hero-actions { display:flex; align-items:center; gap:10px; z-index:1; }
+.hero-refresh { background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.18); }
+.hero-refresh:hover { background:rgba(255,255,255,.18); }
+.spinning { animation:spin .8s linear infinite; }
+.readiness-ring {
+  width:126px;
+  height:126px;
+  border:0;
+  background:conic-gradient(#6958db var(--readiness), #dedcf5 0);
+  position:relative;
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.readiness-ring:before { content:''; position:absolute; inset:11px; border-radius:50%; background:#fff; }
+.readiness-ring strong, .readiness-ring span { position:relative; z-index:1; }
+.readiness-ring strong { font-size:24px; margin:0; }
+.readiness-ring span { max-width:78px; text-align:center; color:#7d879b; font-size:9px; line-height:1.25; }
+.readiness-breakdown { display:flex; gap:12px; margin-top:12px; }
+.readiness-breakdown span { padding:7px 9px; border-radius:8px; background:#f3f1ff; color:#6f7890; font-size:11px; }
+.readiness-breakdown b { color:#6958db; font-family:'Manrope'; }
+.phase-two-grid { margin-top:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.gap-summary { display:flex; gap:10px; margin-bottom:10px; }
+.gap-summary span { flex:1; padding:10px 12px; border-radius:10px; background:#f5f6fa; color:#7c8699; font-size:11px; }
+.gap-summary b { display:block; color:#263049; font-family:'Manrope'; font-size:18px; }
+.gap-chart { height:150px; }
+.skill-gap-list { display:flex; flex-direction:column; margin-top:12px; }
+.skill-gap-list > div { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid #eff1f6; }
+.skill-gap-list > div > div { flex:1; display:flex; flex-direction:column; }
+.skill-gap-list strong { font-size:12px; }
+.skill-gap-list small { color:#8791a5; font-size:10px; margin-top:2px; }
+.gap-dot { width:8px; height:8px; border-radius:50%; background:#f0a33b; box-shadow:0 0 0 4px #fff4df; }
+.gap-dot.matched { background:#42a77b; box-shadow:0 0 0 4px #e5f6ee; }
+.priority-pill { padding:5px 8px; border-radius:999px; background:#fff3df; color:#bd7c20; font-size:9px; font-weight:800; }
+.matched-pill { padding:5px 8px; border-radius:999px; background:#e7f6ef; color:#39845f; font-size:9px; font-weight:800; }
+.next-actions { display:flex; flex-direction:column; }
+.next-actions > div { display:grid; grid-template-columns:40px 1fr 18px; gap:11px; align-items:center; padding:13px 0; border-bottom:1px solid #eff1f6; }
+.next-actions > div:last-child { border:0; }
+.next-actions strong { font-size:13px; }
+.next-actions p { margin:4px 0 0; color:#8791a5; font-size:11px; line-height:1.45; }
+.next-action-icon { width:40px; height:40px; display:grid; place-items:center; border-radius:11px; background:#efedff; color:#6958db; }
+.timeline { position:relative; display:flex; flex-direction:column; }
+.timeline:before { content:''; position:absolute; left:6px; top:8px; bottom:8px; width:1px; background:#dedff0; }
+.timeline-item { display:flex; gap:14px; padding:9px 0; position:relative; }
+.timeline-dot { width:13px; height:13px; border:3px solid #fff; border-radius:50%; background:#6958db; box-shadow:0 0 0 2px #dedaf9; flex:none; margin-top:3px; z-index:1; }
+.timeline-item div { display:flex; flex-direction:column; }
+.timeline-item strong { font-size:12px; }
+.timeline-item time { color:#8791a5; font-size:10px; margin-top:3px; }
+.dashboard-chart { min-height:210px; }
+
+@media(max-width:850px) {
+  .hero-actions { width:100%; }
+  .hero-actions .button { flex:1; }
+  .phase-two-grid { grid-template-columns:1fr; }
+}
+@media(max-width:560px) {
+  .hero-actions { flex-direction:column; }
+  .hero-actions .button { width:100%; }
+  .readiness-card { flex-direction:column; }
+  .readiness-ring { width:112px; height:112px; align-self:center; }
+  .gap-summary { flex-direction:column; }
+  .next-actions > div { grid-template-columns:36px 1fr 16px; }
+  .next-action-icon { width:36px; height:36px; }
+}
