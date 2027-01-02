@@ -27,10 +27,15 @@ export default function AppLayout() {
       <aside className={open ? 'sidebar open' : 'sidebar'}>
         <div className="brand-row">
           <div className="brand-mark"><BarChart3 size={21} /></div>
-          <div><strong>SkillBridge</strong><span>AI</span></div>
+          <div className="brand-copy"><strong>SkillBridge</strong><span>AI</span></div>
           <button className="icon-button sidebar-close" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={20} /></button>
         </div>
+        <div className="sidebar-context">
+          <span>Career workspace</span>
+          <strong>Build with clarity</strong>
+        </div>
         <nav>
+          <span className="nav-section-label">Workspace</span>
           {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'} onClick={() => setOpen(false)}>
               <Icon size={18} /><span>{label}</span>
@@ -47,7 +52,8 @@ export default function AppLayout() {
       <main className="main-content">
         <header className="topbar">
           <button className="icon-button menu-button" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
-          <div className="topbar-status"><span className="live-dot" />Systems ready</div>
+          <div className="topbar-context"><span>Career intelligence</span><strong>Student workspace</strong></div>
+          <div className="topbar-status"><span className="live-dot" /><span>Workspace ready</span></div>
         </header>
         <Outlet />
       </main>
