@@ -6,6 +6,16 @@ import mysql.connector
 
 skills_bp = Blueprint("skills", __name__)
 
+MAX_SKILL_NAME_LENGTH = 100
+
+
+def normalize_skill_name(value):
+    """Trim and collapse whitespace so equivalent names resolve identically."""
+    if not isinstance(value, str):
+        return None
+    normalized = " ".join(value.split())
+    return normalized or None
+
 
 def require_admin(user_id):
     conn = get_connection()
@@ -103,6 +113,38 @@ def validate_skills(data):
         validated.append((skill_id, level))
 
     return validated, None
+
+
+def validate_skill_name(value):
+    skill_name = normalize_skill_name(value)
+    if not skill_name:
+        return None, "Skill name is required"
+    if len(skill_name) > MAX_SKILL_NAME_LENGTH:
+        return None, f"Skill name must be {MAX_SKILL_NAME_LENGTH} characters or fewer"
+    return skill_name, None
+
+
+def get_or_create_skill(cursor, skill_name):
+    """Resolve a catalogue skill, creating it only when it does not exist.
+
+    The unique key on skills.skill_name is the concurrency guard. If another
+    request wins the insert race, the caller's transaction is rolled back and
+    the existing row is selected by the route before retrying the association.
+    """
+    cursor.execute(
+        "SELECT id, skill_name, category FROM skills WHERE LOWER(skill_name) = LOWER(%s) LIMIT 1",
+        (skill_name,)
+    )
+    existing = cursor.fetchone()
+    if existing:
+        return existing, False
+
+    cursor.execute(
+        "INSERT INTO skills (skill_name, category) VALUES (%s, %s)",
+        (skill_name, "User added")
+    )
+    skill_id = cursor.lastrowid
+    return {"id": skill_id, "skill_name": skill_name, "category": "User added"}, True
 
 
 # ==========================================
@@ -404,6 +446,113 @@ def add_student_skills():
 
     user_id = int(get_jwt_identity())
     data = request.get_json(silent=True)
+
+    # New single-skill contract used by My Skills. It can resolve an existing
+    # catalogue skill or create a new one for this authenticated user.
+    if isinstance(data, dict) and "skill_name" in data:
+        skill_name, error = validate_skill_name(data.get("skill_name"))
+        level = data.get("proficiency_level", "Beginner")
+        if error:
+            return jsonify({"status": "error", "message": error}), 400
+        if level not in ["Beginner", "Intermediate", "Advanced"]:
+            return jsonify({"status": "error", "message": "Invalid proficiency level"}), 400
+
+        conn = None
+        cursor = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor(dictionary=True)
+            skill, created = get_or_create_skill(cursor, skill_name)
+            skill_id = int(skill["id"])
+
+            cursor.execute(
+                "SELECT id FROM student_skills WHERE user_id = %s AND skill_id = %s",
+                (user_id, skill_id)
+            )
+            association = cursor.fetchone()
+            if association:
+                conn.commit()
+                return jsonify({
+                    "status": "success",
+                    "message": "Skill is already in your profile",
+                    "already_added": True,
+                    "created_skill": False,
+                    "skill": {
+                        "skill_id": skill_id,
+                        "skill_name": skill["skill_name"],
+                        "category": skill.get("category"),
+                        "proficiency_level": level
+                    }
+                }), 200
+
+            cursor.execute(
+                """
+                INSERT INTO student_skills (user_id, skill_id, proficiency_level)
+                VALUES (%s, %s, %s)
+                """,
+                (user_id, skill_id, level)
+            )
+            conn.commit()
+            return jsonify({
+                "status": "success",
+                "message": "Skill added to your profile",
+                "already_added": False,
+                "created_skill": created,
+                "skill": {
+                    "skill_id": skill_id,
+                    "skill_name": skill["skill_name"],
+                    "category": skill.get("category"),
+                    "proficiency_level": level
+                }
+            }), 201
+        except mysql.connector.IntegrityError:
+            if conn:
+                conn.rollback()
+            # A concurrent request may have inserted the same catalogue row.
+            # Re-run the operation against the committed row, without exposing
+            # a global catalogue mutation endpoint to ordinary users.
+            try:
+                cursor.close()
+                conn.close()
+                conn = get_connection()
+                cursor = conn.cursor(dictionary=True)
+                cursor.execute(
+                    "SELECT id, skill_name, category FROM skills WHERE LOWER(skill_name) = LOWER(%s) LIMIT 1",
+                    (skill_name,)
+                )
+                skill = cursor.fetchone()
+                if not skill:
+                    raise
+                cursor.execute(
+                    "INSERT IGNORE INTO student_skills (user_id, skill_id, proficiency_level) VALUES (%s, %s, %s)",
+                    (user_id, skill["id"], level)
+                )
+                conn.commit()
+                return jsonify({
+                    "status": "success",
+                    "message": "Skill added to your profile",
+                    "already_added": cursor.rowcount == 0,
+                    "created_skill": False,
+                    "skill": {
+                        "skill_id": skill["id"],
+                        "skill_name": skill["skill_name"],
+                        "category": skill.get("category"),
+                        "proficiency_level": level
+                    }
+                }), 200 if cursor.rowcount == 0 else 201
+            except mysql.connector.Error:
+                if conn:
+                    conn.rollback()
+                return jsonify({"status": "error", "message": "Unable to add skill"}), 500
+        except mysql.connector.Error:
+            if conn:
+                conn.rollback()
+            return jsonify({"status": "error", "message": "Unable to add skill"}), 500
+        finally:
+            if cursor:
+                cursor.close()
+            if conn and conn.is_connected():
+                conn.close()
 
     validated, error = validate_skills(data)
 

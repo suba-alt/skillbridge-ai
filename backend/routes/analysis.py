@@ -101,6 +101,11 @@ def analyze_skills():
             required_skills,
             student_skills
         )
+        required_skill_ids = {int(item["skill_id"]) for item in required_skills}
+        unmatched_skills = [
+            item for item in student_skills
+            if int(item["skill_id"]) not in required_skill_ids
+        ]
 
         cursor.execute(
             """
@@ -160,6 +165,12 @@ def analyze_skills():
             "missing_count": len(result["missing_skills"]),
             "matched_skills": result["matched_skills"],
             "missing_skills": result["missing_skills"],
+            "unmatched_skills": unmatched_skills,
+            "unmatched_skills_note": (
+                "These saved skills are preserved in your profile but are not part "
+                "of this role's configured requirements."
+                if unmatched_skills else None
+            ),
             "recommendations": recommendations
         }), 200
 

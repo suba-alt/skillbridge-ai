@@ -353,6 +353,31 @@ class SkillBridgeAPITestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201)
 
+    @patch("routes.skills.get_connection")
+    def test_student_can_create_and_associate_normalized_custom_skill(self, get_connection):
+        get_connection.return_value = FakeConnection(cursor=FakeCursor(fetchone=None))
+
+        response = self.client.post(
+            "/api/student/skills",
+            headers=self.auth_headers(),
+            json={"skill_name": "  AI   Agents  ", "proficiency_level": "Advanced"}
+        )
+
+        self.assertEqual(response.status_code, 201)
+        payload = response.get_json()
+        self.assertTrue(payload["created_skill"])
+        self.assertEqual(payload["skill"]["skill_name"], "AI Agents")
+
+    def test_student_custom_skill_name_validation(self):
+        response = self.client.post(
+            "/api/student/skills",
+            headers=self.auth_headers(),
+            json={"skill_name": "   "}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("required", response.get_json()["message"])
+
     @patch("routes.job_roles.require_admin", return_value=False)
     def test_job_role_mutation_requires_admin(self, require_admin):
         response = self.client.post(
