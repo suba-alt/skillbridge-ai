@@ -1,7 +1,8 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Award, BarChart3, BriefcaseBusiness, CheckCircle2, LayoutDashboard, LogOut, Menu, MessageSquareText, Settings, Sparkles, Target, UserRoundSearch, X } from 'lucide-react'
-import { useState } from 'react'
+import { Award, BarChart3, Bell, BriefcaseBusiness, CheckCircle2, LayoutDashboard, LogOut, Menu, MessageSquareText, Settings, Sparkles, Target, UserRoundSearch, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { readStoredJson } from '../utils/storage'
+import api from '../services/api'
 
 const navItems = [
   { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -19,8 +20,32 @@ const navItems = [
 
 export default function AppLayout() {
   const [open, setOpen] = useState(false)
+  const [notifications, setNotifications] = useState([])
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const navigate = useNavigate()
   const user = readStoredJson('skillbridge_user')
+
+  useEffect(() => {
+    let active = true
+    api.get('/api/product/notifications')
+      .then(({ data }) => {
+        if (active) setNotifications(data.notifications || [])
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  const markRead = async (notification) => {
+    if (notification.is_read) return
+    try {
+      await api.put(`/api/product/notifications/${notification.id}/read`)
+      setNotifications((current) => current.map((item) =>
+        item.id === notification.id ? { ...item, is_read: true } : item
+      ))
+    } catch {
+      // Keep the notification visible when marking it read fails.
+    }
+  }
 
   const logout = () => {
     localStorage.removeItem('skillbridge_token')
@@ -59,6 +84,13 @@ export default function AppLayout() {
         <header className="topbar">
           <button className="icon-button menu-button" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
           <div className="topbar-context"><span>Career intelligence</span><strong>Student workspace</strong></div>
+          <div className="notification-wrapper">
+            <button className="icon-button notification-button" onClick={() => setNotificationsOpen((current) => !current)} aria-label="Open notifications" aria-expanded={notificationsOpen}>
+              <Bell size={18} />
+              {notifications.some((item) => !item.is_read) && <span className="notification-dot" />}
+            </button>
+            {notificationsOpen && <div className="notification-popover"><div className="notification-heading"><strong>Notifications</strong><span>{notifications.filter((item) => !item.is_read).length} unread</span></div>{notifications.length ? notifications.map((item) => <button key={item.id} className={item.is_read ? 'notification-item read' : 'notification-item'} onClick={() => markRead(item)}>{item.title}<span>{item.message}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></button>) : <p>No new notifications.</p>}</div>}
+          </div>
           <div className="topbar-status"><span className="live-dot" /><span>Workspace ready</span></div>
         </header>
         <Outlet />

@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 import mysql.connector
@@ -29,6 +29,17 @@ def ensure_achievements(cursor):
         VALUES (%s, %s, %s, %s, %s)
         """,
         ACHIEVEMENTS
+    )
+
+
+def notify(cursor, user_id, notification_type, title, message, source_type, source_id, link=None):
+    cursor.execute(
+        """
+        INSERT IGNORE INTO notifications
+            (user_id, type, title, message, source_type, source_id, link)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (user_id, notification_type, title, message, source_type, source_id, link)
     )
 
 
@@ -161,6 +172,27 @@ def achievements():
             award(cursor, user_id, "seven_day_streak")
         if comparison_count >= 1:
             award(cursor, user_id, "career_explorer")
+
+        cursor.execute(
+            """
+            SELECT ua.achievement_id, a.code, a.name
+            FROM user_achievements ua
+            JOIN achievements a ON a.id = ua.achievement_id
+            WHERE ua.user_id = %s
+            """,
+            (user_id,)
+        )
+        for item in cursor.fetchall():
+            notify(
+                cursor,
+                user_id,
+                "achievement",
+                "Achievement unlocked",
+                f"You earned the {item['name']} badge.",
+                "achievement",
+                item["achievement_id"],
+                "/achievements"
+            )
         conn.commit()
 
         cursor.execute(
@@ -209,7 +241,8 @@ def weekly_goals():
                 for skill_id in skill_ids
             ):
                 return jsonify({"message": "skill_ids must contain valid skill IDs"}), 400
-            week_start = date.today() - timedelta(days=date.today().weekday())
+            today = datetime.now(timezone.utc).date()
+            week_start = today - timedelta(days=today.weekday())
             cursor.execute(
                 """
                 INSERT INTO weekly_goals (user_id, week_start, target_hours)
@@ -407,7 +440,7 @@ def streak():
                 current = 1
             previous = activity_date
         longest = max(longest, current)
-        today = date.today()
+        today = datetime.now(timezone.utc).date()
         last = dates[-1]
         current_streak = 0
         cursor_date = today
@@ -438,6 +471,68 @@ def streak():
         }), 200
     except mysql.connector.Error:
         return jsonify({"message": "Unable to calculate learning streak"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@product_bp.route("/product/notifications", methods=["GET"])
+@jwt_required()
+def notifications():
+    user_id = int(get_jwt_identity())
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id, type, title, message, link, is_read, created_at
+            FROM notifications
+            WHERE user_id = %s
+            ORDER BY created_at DESC
+            LIMIT 50
+            """,
+            (user_id,)
+        )
+        items = cursor.fetchall()
+        return jsonify({"notifications": items}), 200
+    except mysql.connector.Error:
+        return jsonify({"message": "Unable to load notifications"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@product_bp.route("/product/notifications/<int:notification_id>/read", methods=["PUT"])
+@jwt_required()
+def mark_notification_read(notification_id):
+    user_id = int(get_jwt_identity())
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE notifications
+            SET is_read = TRUE
+            WHERE id = %s AND user_id = %s
+            """,
+            (notification_id, user_id)
+        )
+        if cursor.rowcount == 0:
+            return jsonify({"message": "Notification not found"}), 404
+        conn.commit()
+        return jsonify({"message": "Notification marked as read"}), 200
+    except mysql.connector.Error:
+        if conn:
+            conn.rollback()
+        return jsonify({"message": "Unable to update notification"}), 500
     finally:
         if cursor:
             cursor.close()

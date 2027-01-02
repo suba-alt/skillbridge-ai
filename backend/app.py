@@ -34,12 +34,13 @@ CORS(
     app,
     resources={r"/api/*": {
         "origins": [
-            origin.strip()
-            for origin in os.getenv(
-                "CORS_ORIGINS",
-                "http://localhost:5173,https://skillbridge-ai-1-sirx.onrender.com"
-            ).split(",")
-            if origin.strip()
+            *[
+                origin.strip()
+                for origin in os.getenv("CORS_ORIGINS", "").split(",")
+                if origin.strip()
+            ],
+            "http://localhost:5173",
+            "https://skillbridge-ai-1-sirx.onrender.com"
         ]
     }},
     supports_credentials=False

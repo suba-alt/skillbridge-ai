@@ -42,6 +42,17 @@ def get_user_context(user_id):
 
         cursor.execute(
             """
+            SELECT up.target_role_id, jr.role_name
+            FROM user_profiles up
+            LEFT JOIN job_roles jr ON jr.id = up.target_role_id
+            WHERE up.user_id = %s
+            """,
+            (user_id,)
+        )
+        profile = cursor.fetchone()
+
+        cursor.execute(
+            """
             SELECT lp.skill_id, s.skill_name, lp.status
             FROM learning_progress lp
             JOIN skills s ON s.id = lp.skill_id
@@ -52,7 +63,10 @@ def get_user_context(user_id):
         progress = cursor.fetchall()
 
         required = []
-        if analysis:
+        selected_role_id = analysis["role_id"] if analysis else (
+            profile["target_role_id"] if profile else None
+        )
+        if selected_role_id:
             cursor.execute(
                 """
                 SELECT s.id AS skill_id, s.skill_name, s.category
@@ -61,7 +75,7 @@ def get_user_context(user_id):
                 WHERE rs.role_id = %s
                 ORDER BY s.skill_name
                 """,
-                (analysis["role_id"],)
+                (selected_role_id,)
             )
             required = cursor.fetchall()
 
@@ -74,6 +88,17 @@ def get_user_context(user_id):
             item for item in required
             if int(item["skill_id"]) in student_ids
         ]
+        if not analysis and profile and profile["target_role_id"]:
+            analysis = {
+                "role_id": profile["target_role_id"],
+                "role_name": profile["role_name"],
+                "match_percentage": (
+                    round((len(matched) / len(required)) * 100, 2)
+                    if required else 0
+                ),
+                "total_required": len(required),
+                "matched_skills": len(matched)
+            }
         return {
             "student_skills": student_skills,
             "analysis": analysis,
@@ -369,6 +394,18 @@ def update_milestone(roadmap_id, milestone_id):
         )
         if cursor.rowcount == 0:
             return jsonify({"message": "Roadmap milestone not found"}), 404
+        conn.commit()
+        cursor.execute(
+            """
+            INSERT IGNORE INTO notifications
+                (user_id, type, title, message, source_type, source_id, link)
+            VALUES (%s, 'roadmap_milestone_completed',
+                    'Roadmap milestone completed',
+                    'You completed a learning roadmap milestone.',
+                    'roadmap_milestone', %s, '/ai')
+            """,
+            (user_id, milestone_id)
+        )
         conn.commit()
         return jsonify({"message": "Milestone updated"}), 200
     except mysql.connector.Error:

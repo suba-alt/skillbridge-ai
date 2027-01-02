@@ -59,6 +59,24 @@ class Phase5TestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_notifications_require_authentication(self):
+        response = self.client.get("/api/product/notifications")
+        self.assertIn(response.status_code, (401, 422))
+
+    def test_cors_allows_live_frontend_origin(self):
+        response = self.client.options(
+            "/api/health",
+            headers={
+                "Origin": "https://skillbridge-ai-1-sirx.onrender.com",
+                "Access-Control-Request-Method": "GET"
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Origin"),
+            "https://skillbridge-ai-1-sirx.onrender.com"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

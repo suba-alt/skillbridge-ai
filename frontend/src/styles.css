@@ -417,6 +417,19 @@ body { background: var(--canvas); color: var(--ink); }
 .streak-calendar span { padding:10px 5px; border-radius:9px; background:#e7f6ef; color:#39845f; text-align:center; font-size:10px; font-weight:800; }
 .streak-panel p { color:#8791a5; font-size:11px; }
 
+.notification-wrapper { position:relative; margin-right:10px; }
+.notification-button { position:relative; border:1px solid #e5e8f1; background:#fff; }
+.notification-dot { position:absolute; width:7px; height:7px; border-radius:50%; background:#6958db; right:7px; top:7px; box-shadow:0 0 0 2px #fff; }
+.notification-popover { position:absolute; right:0; top:46px; width:min(340px,calc(100vw - 32px)); max-height:420px; overflow:auto; z-index:60; padding:10px; border:1px solid #e5e8f1; border-radius:14px; background:#fff; box-shadow:0 18px 48px rgba(24,32,51,.16); }
+.notification-heading { display:flex; justify-content:space-between; padding:7px 8px 10px; }
+.notification-heading strong { font-family:'Manrope'; font-size:13px; }
+.notification-heading span { color:#8791a5; font-size:10px; }
+.notification-item { display:flex; flex-direction:column; width:100%; padding:11px 8px; border:0; border-top:1px solid #eff1f6; background:#fff; text-align:left; color:#263049; font-size:12px; font-weight:800; }
+.notification-item.read { opacity:.72; }
+.notification-item span { color:#8791a5; font-size:10px; font-weight:400; margin-top:4px; }
+.notification-item time { color:#a1a9b7; font-size:9px; margin-top:5px; }
+.notification-popover p { padding:14px 8px; margin:0; color:#8791a5; font-size:11px; }
+
 @media(max-width:850px) {
   .achievement-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .goal-form fieldset { grid-template-columns:repeat(2,minmax(0,1fr)); }

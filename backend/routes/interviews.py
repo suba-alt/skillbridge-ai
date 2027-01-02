@@ -299,6 +299,17 @@ def finish_session(session_id):
         if cursor.rowcount == 0:
             return jsonify({"message": "Interview session not found"}), 404
         conn.commit()
+        cursor.execute(
+            """
+            INSERT IGNORE INTO notifications
+                (user_id, type, title, message, source_type, source_id, link)
+            VALUES (%s, 'interview_completed', 'Interview practice completed',
+                    'You completed an interview practice session.',
+                    'interview_session', %s, '/interview')
+            """,
+            (user_id, session_id)
+        )
+        conn.commit()
         return jsonify({"message": "Interview session finished"}), 200
     except mysql.connector.Error:
         if conn:
