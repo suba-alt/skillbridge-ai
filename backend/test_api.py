@@ -50,6 +50,24 @@ class FakeConnection:
         return True
 
 
+class LegacyRoleCursor(FakeCursor):
+    def __init__(self):
+        super().__init__(rows=[{
+            "id": 1,
+            "role_name": "Python Developer",
+            "description": "Build Python services",
+            "required_skill_id": 10,
+            "required_skill_name": "Python",
+            "required_skill_category": "Programming",
+        }])
+        self.calls = 0
+
+    def execute(self, *args, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            raise mysql.connector.Error(msg="Unknown column 'rs.required_proficiency'")
+
+
 class DashboardCursor:
     def __init__(
         self,
@@ -440,6 +458,19 @@ class SkillBridgeAPITestCase(unittest.TestCase):
             "role_name": "Python Developer"
         })
         self.assertIn(response.status_code, (401, 422))
+
+    @patch("routes.job_roles.get_connection")
+    def test_job_roles_fallback_supports_pre_migration_schema(self, get_connection):
+        cursor = LegacyRoleCursor()
+        get_connection.return_value = FakeConnection(cursor)
+
+        response = self.client.get("/api/job-roles/")
+
+        self.assertEqual(response.status_code, 200)
+        role = response.get_json()["job_roles"][0]
+        self.assertEqual(role["required_skills"][0]["importance"], 3)
+        self.assertEqual(role["required_skills"][0]["required_proficiency"], "Beginner")
+        self.assertEqual(cursor.calls, 2)
 
     def test_progress_rejects_invalid_input_before_database(self):
         response = self.client.put("/api/progress", headers=self.auth_headers(), json={

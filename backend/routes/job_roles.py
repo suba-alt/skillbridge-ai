@@ -7,6 +7,46 @@ import mysql.connector
 job_roles_bp = Blueprint("job_roles", __name__)
 
 
+def _missing_catalogue_column(error):
+    """Identify only the expected pre-migration schema mismatch."""
+    return (
+        getattr(error, "errno", None) == 1054
+        or "unknown column" in str(error).lower()
+    )
+
+
+def _fetch_role_rows(cursor, role_id=None):
+    """Read roles with migration-010 metadata, with a legacy-schema fallback."""
+    role_filter = "WHERE jr.id = %s" if role_id is not None else ""
+    params = (role_id,) if role_id is not None else ()
+    query = f"""
+        SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
+               s.category AS required_skill_category,
+               rs.required_proficiency, rs.importance
+        FROM job_roles jr
+        LEFT JOIN role_skills rs ON rs.role_id = jr.id
+        LEFT JOIN skills s ON s.id = rs.skill_id
+        {role_filter}
+        ORDER BY jr.role_name, s.skill_name
+    """
+    try:
+        cursor.execute(query, params)
+    except mysql.connector.Error as error:
+        if not _missing_catalogue_column(error):
+            raise
+        legacy_query = f"""
+            SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
+                   s.category AS required_skill_category
+            FROM job_roles jr
+            LEFT JOIN role_skills rs ON rs.role_id = jr.id
+            LEFT JOIN skills s ON s.id = rs.skill_id
+            {role_filter}
+            ORDER BY jr.role_name, s.skill_name
+        """
+        cursor.execute(legacy_query, params)
+    return cursor.fetchall()
+
+
 def require_admin(user_id):
     conn = get_connection()
     cursor = conn.cursor()
@@ -39,18 +79,7 @@ def get_job_roles():
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute(
-            """
-            SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
-                   s.category AS required_skill_category,
-                   rs.required_proficiency, rs.importance
-            FROM job_roles jr
-            LEFT JOIN role_skills rs ON rs.role_id = jr.id
-            LEFT JOIN skills s ON s.id = rs.skill_id
-            ORDER BY jr.role_name, s.skill_name
-            """
-        )
-        rows = cursor.fetchall()
+        rows = _fetch_role_rows(cursor)
         roles_by_id = {}
         for row in rows:
             role_id = row["id"]
@@ -119,21 +148,7 @@ def get_job_role(role_id):
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute(
-            """
-            SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
-                   s.category AS required_skill_category,
-                   rs.required_proficiency, rs.importance
-            FROM job_roles jr
-            LEFT JOIN role_skills rs ON rs.role_id = jr.id
-            LEFT JOIN skills s ON s.id = rs.skill_id
-            WHERE jr.id = %s
-            ORDER BY s.skill_name
-            """,
-            (role_id,)
-        )
-
-        rows = cursor.fetchall()
+        rows = _fetch_role_rows(cursor, role_id)
         role = None
         if rows:
             role = {
