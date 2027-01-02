@@ -319,6 +319,18 @@ def weekly_goals():
                 for skill_id in skill_ids
             ):
                 return jsonify({"message": "skill_ids must contain valid skill IDs"}), 400
+            unique_skill_ids = set(skill_ids)
+            if unique_skill_ids:
+                placeholders = ",".join(["%s"] * len(unique_skill_ids))
+                cursor.execute(
+                    f"SELECT skill_id FROM student_skills WHERE user_id = %s AND skill_id IN ({placeholders})",
+                    (user_id, *unique_skill_ids)
+                )
+                owned_skill_ids = {row["skill_id"] for row in cursor.fetchall()}
+                if owned_skill_ids != unique_skill_ids:
+                    return jsonify({
+                        "message": "Weekly goals may only include skills saved to your profile"
+                    }), 403
             today = datetime.now(timezone.utc).date()
             week_start = today - timedelta(days=today.weekday())
             cursor.execute(
@@ -454,6 +466,15 @@ def record_activity():
                     return jsonify({
                         "message": "Skill is not part of the selected weekly goal"
                     }), 400
+        if skill_id is not None:
+            cursor.execute(
+                "SELECT id FROM student_skills WHERE user_id = %s AND skill_id = %s",
+                (user_id, skill_id)
+            )
+            if cursor.fetchone() is None:
+                return jsonify({
+                    "message": "Learning activity may only reference skills saved to your profile"
+                }), 403
         cursor.execute(
             """
             INSERT IGNORE INTO learning_activity

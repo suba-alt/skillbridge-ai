@@ -1,10 +1,10 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import AppLayout from './components/AppLayout'
-import AuthPage from './pages/AuthPage'
-import Dashboard from './pages/Dashboard'
 import { Loading } from './components/Loading'
 
+const AppLayout = lazy(() => import('./components/AppLayout'))
+const AuthPage = lazy(() => import('./pages/AuthPage'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Skills = lazy(() => import('./pages/Skills'))
 const Roles = lazy(() => import('./pages/Roles'))
 const Analysis = lazy(() => import('./pages/Analysis'))

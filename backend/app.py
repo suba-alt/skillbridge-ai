@@ -26,6 +26,22 @@ from routes.product import product_bp
 
 app = Flask(__name__)
 
+configured_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+is_production = os.getenv("APP_ENV", "development").lower() == "production"
+if is_production:
+    configured_cors_origins = [
+        origin for origin in configured_cors_origins
+        if origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}
+    ]
+else:
+    configured_cors_origins.append("http://localhost:5173")
+configured_cors_origins.append("https://skillbridge-ai-1-sirx.onrender.com")
+allowed_cors_origins = list(dict.fromkeys(configured_cors_origins))
+
 # Load configuration
 app.config.from_object(Config)
 
@@ -34,13 +50,7 @@ CORS(
     app,
     resources={r"/api/*": {
         "origins": [
-            *[
-                origin.strip()
-                for origin in os.getenv("CORS_ORIGINS", "").split(",")
-                if origin.strip()
-            ],
-            "http://localhost:5173",
-            "https://skillbridge-ai-1-sirx.onrender.com"
+            *allowed_cors_origins
         ]
     }},
     supports_credentials=False
