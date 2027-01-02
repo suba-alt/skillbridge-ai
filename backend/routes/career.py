@@ -84,6 +84,11 @@ def get_comparison(user_id, role_ids):
                 item for item in required
                 if int(item["skill_id"]) not in student_by_id
             ]
+            required_id_set = {int(item["skill_id"]) for item in required}
+            additional = [
+                item for item in student_skills
+                if int(item["skill_id"]) not in required_id_set
+            ]
             total = len(required)
             readiness = round((len(matched) / total) * 100, 2) if total else 0
             comparisons.append({
@@ -91,12 +96,14 @@ def get_comparison(user_id, role_ids):
                 "required_skills": required,
                 "matched_skills": matched,
                 "missing_skills": missing,
+                "additional_skills": additional,
                 "readiness_percentage": readiness,
                 "required_count": total,
                 "matched_count": len(matched),
                 "missing_count": len(missing),
+                "additional_count": len(additional),
                 "recommended_priorities": [
-                    item["skill_name"] for item in missing[:3]
+                    item["skill_name"] for item in missing
                 ]
             })
         comparisons.sort(key=lambda item: item["readiness_percentage"], reverse=True)

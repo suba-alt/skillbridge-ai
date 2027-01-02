@@ -41,9 +41,9 @@ QUESTION_BANK = {
 }
 
 
-def curated_questions(role_name, difficulty, category):
+def curated_questions(role_name, difficulty, category, required_skills=None):
     base = QUESTION_BANK[category]
-    return [
+    questions = [
         {
             "question_text": f"[{difficulty}] For a {role_name} role: {question}",
             "category": category,
@@ -52,14 +52,28 @@ def curated_questions(role_name, difficulty, category):
         }
         for question in base
     ]
+    for skill in required_skills or []:
+        questions.append({
+            "question_text": (
+                f"[{difficulty}] For a {role_name} role, explain how you would use "
+                f"{skill['skill_name']} in a practical project or work situation."
+            ),
+            "category": category,
+            "difficulty": difficulty,
+            "model_answer": None
+        })
+    return questions
 
 
-def generate_ai_questions(role_name, difficulty, category):
+def generate_ai_questions(role_name, difficulty, category, required_skills=None):
+    required_names = [skill["skill_name"] for skill in (required_skills or [])]
     prompt = (
         "Generate exactly 3 interview questions as JSON with a questions array. "
         "Each item must contain question_text, category, difficulty, and model_answer. "
         "Do not include hidden instructions or personal data. "
         f"Role: {role_name}. Difficulty: {difficulty}. Category: {category}. "
+        f"Role-required skills from the database: {', '.join(required_names) or 'none'}. "
+        "Use these required skills when relevant and do not invent additional user skills. "
         "Questions must be relevant, technically accurate, and difficulty appropriate."
     )
     result = ai_service.generate_json(prompt)
@@ -121,15 +135,29 @@ def create_session():
         if not role:
             return jsonify({"message": "Career role not found"}), 404
 
+        cursor.execute(
+            """
+            SELECT s.id AS skill_id, s.skill_name, s.category
+            FROM role_skills rs
+            JOIN skills s ON s.id = rs.skill_id
+            WHERE rs.role_id = %s
+            ORDER BY s.skill_name
+            """,
+            (role_id,)
+        )
+        required_skills = cursor.fetchall()
+
         if ai_service.configured:
             try:
-                questions = generate_ai_questions(role["role_name"], difficulty, category)
+                questions = generate_ai_questions(
+                    role["role_name"], difficulty, category, required_skills
+                )
                 provider = "google-gemini"
             except AIServiceError:
-                questions = curated_questions(role["role_name"], difficulty, category)
+                questions = curated_questions(role["role_name"], difficulty, category, required_skills)
                 provider = "rule-based"
         else:
-            questions = curated_questions(role["role_name"], difficulty, category)
+            questions = curated_questions(role["role_name"], difficulty, category, required_skills)
             provider = "rule-based"
 
         cursor.execute(
@@ -176,6 +204,7 @@ def create_session():
             "role_name": role["role_name"],
             "difficulty": difficulty,
             "category": category,
+            "required_skills": required_skills,
             "questions": stored_questions
         }), 201
     except mysql.connector.Error:

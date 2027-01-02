@@ -156,7 +156,8 @@ export default function AIWorkspace() {
       <p className="ai-summary">{explanation?.summary}</p>
       <div className="ai-explanation-grid">
         <div><h3>Skills you already have</h3>{explanation?.matched?.map((item) => <div className="ai-list-item" key={item.skill}><CheckCircle2 size={16} /><div><strong>{item.skill}</strong><span>{item.explanation}</span></div></div>)}</div>
-        <div><h3>Skills to prioritize</h3>{explanation?.missing?.map((item) => <div className="ai-list-item missing" key={item.skill}><Clock3 size={16} /><div><strong>{item.skill}</strong><span>{item.why_it_matters}</span><small>{item.priority} priority</small></div></div>)}</div>
+         <div><h3>Skills to prioritize</h3>{explanation?.missing?.map((item) => <div className="ai-list-item missing" key={item.skill}><Clock3 size={16} /><div><strong>{item.skill}</strong><span>{item.why_it_matters}</span><small>{item.priority} priority</small></div></div>)}</div>
+         {explanation?.additional?.length > 0 && <div><h3>Additional profile skills</h3>{explanation.additional.map((item) => <div className="ai-list-item" key={item.skill}><CheckCircle2 size={16} /><div><strong>{item.skill}</strong><span>{item.explanation}</span></div></div>)}</div>}
       </div>
       <div className="next-steps"><h3>What to do next</h3>{explanation?.next_steps?.map((item) => <span key={item}>{item}</span>)}</div>
     </section>}

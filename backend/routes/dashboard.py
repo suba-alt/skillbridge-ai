@@ -86,6 +86,7 @@ def get_dashboard():
         required_skills = []
         matched_skills = []
         missing_skills = []
+        additional_skills = []
         selected_role = None
 
         selected_role_id = (
@@ -129,6 +130,11 @@ def get_dashboard():
                 skill for skill in required_skills
                 if int(skill["skill_id"]) not in student_ids
             ]
+            required_ids = {int(skill["skill_id"]) for skill in required_skills}
+            additional_skills = [
+                skill for skill in student_skills
+                if int(skill["skill_id"]) not in required_ids
+            ]
 
         total_required = len(required_skills)
         readiness_percentage = (
@@ -148,7 +154,7 @@ def get_dashboard():
             readiness_status = "Foundation building"
 
         next_actions = []
-        for skill in missing_skills[:3]:
+        for skill in missing_skills:
             next_actions.append({
                 "type": "Learn missing skill",
                 "skill_id": skill["skill_id"],
@@ -234,7 +240,8 @@ def get_dashboard():
             "skill_gap": {
                 "required": required_skills,
                 "matched": matched_skills,
-                "missing": missing_skills
+                "missing": missing_skills,
+                "additional": additional_skills
             },
             "student_skills": student_skills,
             "progress": progress,

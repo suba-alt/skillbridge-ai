@@ -88,6 +88,10 @@ def get_user_context(user_id):
             item for item in required
             if int(item["skill_id"]) in student_ids
         ]
+        additional = [
+            item for item in student_skills
+            if int(item["skill_id"]) not in {int(required_item["skill_id"]) for required_item in required}
+        ]
         if not analysis and profile and profile["target_role_id"]:
             analysis = {
                 "role_id": profile["target_role_id"],
@@ -99,13 +103,58 @@ def get_user_context(user_id):
                 "total_required": len(required),
                 "matched_skills": len(matched)
             }
+        cursor.execute(
+            """
+            SELECT jr.id AS role_id, jr.role_name, jr.description,
+                   s.id AS skill_id, s.skill_name, s.category
+            FROM job_roles jr
+            LEFT JOIN role_skills rs ON rs.role_id = jr.id
+            LEFT JOIN skills s ON s.id = rs.skill_id
+            ORDER BY jr.role_name, s.skill_name
+            """
+        )
+        role_rows = cursor.fetchall()
+        role_map = {}
+        for row in role_rows:
+            role = role_map.setdefault(row["role_id"], {
+                "role_id": row["role_id"],
+                "role_name": row["role_name"],
+                "description": row["description"],
+                "required": []
+            })
+            if row["skill_id"] is not None:
+                role["required"].append({
+                    "skill_id": row["skill_id"],
+                    "skill_name": row["skill_name"],
+                    "category": row["category"]
+                })
+        role_recommendations = []
+        for role in role_map.values():
+            role_required = role["required"]
+            role_ids = {int(item["skill_id"]) for item in role_required}
+            role_matched = [item for item in role_required if int(item["skill_id"]) in student_ids]
+            role_missing = [item for item in role_required if int(item["skill_id"]) not in student_ids]
+            role_recommendations.append({
+                "role_id": role["role_id"],
+                "role_name": role["role_name"],
+                "readiness_percentage": round((len(role_matched) / len(role_required)) * 100, 2) if role_required else 0,
+                "matching_skills": [item["skill_name"] for item in role_matched],
+                "missing_skills": [item["skill_name"] for item in role_missing],
+                "additional_skills": [item["skill_name"] for item in student_skills if int(item["skill_id"]) not in role_ids],
+                "required_count": len(role_required),
+                "matched_count": len(role_matched),
+                "missing_count": len(role_missing)
+            })
+        role_recommendations.sort(key=lambda item: item["readiness_percentage"], reverse=True)
         return {
             "student_skills": student_skills,
             "analysis": analysis,
             "progress": progress,
             "required": required,
             "matched": matched,
-            "missing": missing
+            "missing": missing,
+            "additional": additional,
+            "role_recommendations": role_recommendations
         }
     finally:
         cursor.close()
@@ -141,8 +190,15 @@ def fallback_skill_explanation(context):
             }
             for index, item in enumerate(missing)
         ],
+        "additional": [
+            {
+                "skill": item["skill_name"],
+                "explanation": "This saved skill is not configured as a requirement for the selected role."
+            }
+            for item in context.get("additional", [])
+        ],
         "next_steps": [
-            f"Learn {item['skill_name']}" for item in missing[:3]
+            f"Learn {item['skill_name']}" for item in missing
         ] or ["Select a career role and complete a skill-gap analysis."]
     }
 
@@ -183,6 +239,17 @@ def fallback_roadmap(context, duration_days):
 
 
 def fallback_recommendations(context):
+    if context.get("role_recommendations"):
+        return [
+            {
+                **item,
+                "reason": "Calculated from the authenticated profile and each role's database requirements.",
+                "next_steps": [f"Learn {skill}" for skill in item["missing_skills"]],
+                "calculation": "Matched required skills / total required skills × 100",
+                "source": "rule-based"
+            }
+            for item in context["role_recommendations"]
+        ]
     analysis = context["analysis"]
     role_name = analysis["role_name"] if analysis else "No role selected"
     missing = context["missing"]
@@ -192,7 +259,7 @@ def fallback_recommendations(context):
         "matching_skills": [item["skill_name"] for item in context["matched"]],
         "missing_skills": [item["skill_name"] for item in missing],
         "reason": "Calculated from the latest role analysis using exact skill overlap.",
-        "next_steps": [f"Learn {item['skill_name']}" for item in missing[:3]],
+        "next_steps": [f"Learn {item['skill_name']}" for item in missing],
         "calculation": "Matched required skills / total required skills × 100",
         "source": "rule-based"
     }] if analysis else []
@@ -431,9 +498,6 @@ def update_milestone(roadmap_id, milestone_id):
 def career_recommendations():
     user_id = int(get_jwt_identity())
     context = get_user_context(user_id)
-    if not context["analysis"]:
-        return jsonify({"recommendations": [], "source": "rule-based"}), 200
-
     prompt = (
         "Return JSON with recommendations array. Use only verified role data "
         "and exact overlap calculations. "

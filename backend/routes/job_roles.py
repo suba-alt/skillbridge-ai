@@ -39,8 +39,32 @@ def get_job_roles():
         conn = get_connection()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT * FROM job_roles")
-        roles = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
+                   s.category AS required_skill_category
+            FROM job_roles jr
+            LEFT JOIN role_skills rs ON rs.role_id = jr.id
+            LEFT JOIN skills s ON s.id = rs.skill_id
+            ORDER BY jr.role_name, s.skill_name
+            """
+        )
+        rows = cursor.fetchall()
+        roles_by_id = {}
+        for row in rows:
+            role_id = row["id"]
+            role = roles_by_id.setdefault(role_id, {
+                key: value for key, value in row.items()
+                if not key.startswith("required_skill_")
+            })
+            role.setdefault("required_skills", [])
+            if row["required_skill_id"] is not None:
+                role["required_skills"].append({
+                    "skill_id": row["required_skill_id"],
+                    "skill_name": row["required_skill_name"],
+                    "category": row["required_skill_category"]
+                })
+        roles = list(roles_by_id.values())
 
         cursor.close()
 
@@ -86,11 +110,33 @@ def get_job_role(role_id):
         cursor = conn.cursor(dictionary=True)
 
         cursor.execute(
-            "SELECT * FROM job_roles WHERE id = %s",
+            """
+            SELECT jr.*, s.id AS required_skill_id, s.skill_name AS required_skill_name,
+                   s.category AS required_skill_category
+            FROM job_roles jr
+            LEFT JOIN role_skills rs ON rs.role_id = jr.id
+            LEFT JOIN skills s ON s.id = rs.skill_id
+            WHERE jr.id = %s
+            ORDER BY s.skill_name
+            """,
             (role_id,)
         )
 
-        role = cursor.fetchone()
+        rows = cursor.fetchall()
+        role = None
+        if rows:
+            role = {
+                key: value for key, value in rows[0].items()
+                if not key.startswith("required_skill_")
+            }
+            role["required_skills"] = [
+                {
+                    "skill_id": row["required_skill_id"],
+                    "skill_name": row["required_skill_name"],
+                    "category": row["required_skill_category"]
+                }
+                for row in rows if row["required_skill_id"] is not None
+            ]
         cursor.close()
 
         if not role:
