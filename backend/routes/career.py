@@ -1,0 +1,133 @@
+from flask import Blueprint, jsonify, request
+from flask_jwt_extended import get_jwt_identity, jwt_required
+import mysql.connector
+
+from database import get_connection
+
+
+career_bp = Blueprint("career", __name__)
+
+
+def get_comparison(user_id, role_ids):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        placeholders = ",".join(["%s"] * len(role_ids))
+        cursor.execute(
+            f"""
+            SELECT s.id AS skill_id, s.skill_name, s.category
+            FROM role_skills rs
+            JOIN skills s ON s.id = rs.skill_id
+            WHERE rs.role_id IN ({placeholders})
+            ORDER BY s.skill_name
+            """,
+            tuple(role_ids)
+        )
+        role_requirements = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT s.id AS skill_id, s.skill_name, s.category,
+                   ss.proficiency_level
+            FROM student_skills ss
+            JOIN skills s ON s.id = ss.skill_id
+            WHERE ss.user_id = %s
+            """,
+            (user_id,)
+        )
+        student_skills = cursor.fetchall()
+
+        cursor.execute(
+            f"""
+            SELECT id, role_name, description
+            FROM job_roles
+            WHERE id IN ({placeholders})
+            """,
+            tuple(role_ids)
+        )
+        roles = cursor.fetchall()
+
+        cursor.execute(
+            f"""
+            SELECT role_id, skill_id
+            FROM role_skills
+            WHERE role_id IN ({placeholders})
+            """,
+            tuple(role_ids)
+        )
+        role_skill_rows = cursor.fetchall()
+
+        student_by_id = {
+            int(item["skill_id"]): item for item in student_skills
+        }
+        requirements_by_role = {role_id: [] for role_id in role_ids}
+        for row in role_skill_rows:
+            requirements_by_role[int(row["role_id"])].append(int(row["skill_id"]))
+
+        comparisons = []
+        for role in roles:
+            role_id = int(role["id"])
+            required_ids = requirements_by_role[role_id]
+            required = [
+                item for item in role_requirements
+                if int(item["skill_id"]) in required_ids
+            ]
+            matched = [
+                {
+                    **item,
+                    "proficiency_level": student_by_id[int(item["skill_id"])]["proficiency_level"]
+                }
+                for item in required
+                if int(item["skill_id"]) in student_by_id
+            ]
+            missing = [
+                item for item in required
+                if int(item["skill_id"]) not in student_by_id
+            ]
+            total = len(required)
+            readiness = round((len(matched) / total) * 100, 2) if total else 0
+            comparisons.append({
+                **role,
+                "required_skills": required,
+                "matched_skills": matched,
+                "missing_skills": missing,
+                "readiness_percentage": readiness,
+                "required_count": total,
+                "matched_count": len(matched),
+                "missing_count": len(missing),
+                "recommended_priorities": [
+                    item["skill_name"] for item in missing[:3]
+                ]
+            })
+        comparisons.sort(key=lambda item: item["readiness_percentage"], reverse=True)
+        return comparisons
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@career_bp.route("/career/compare", methods=["POST"])
+@jwt_required()
+def compare_careers():
+    user_id = int(get_jwt_identity())
+    data = request.get_json(silent=True) or {}
+    role_ids = data.get("role_ids")
+    if (
+        not isinstance(role_ids, list)
+        or not 2 <= len(role_ids) <= 3
+        or any(isinstance(role_id, bool) or not isinstance(role_id, int) or role_id <= 0 for role_id in role_ids)
+        or len(set(role_ids)) != len(role_ids)
+    ):
+        return jsonify({"message": "Select 2 to 3 unique valid role IDs"}), 400
+
+    try:
+        comparisons = get_comparison(user_id, role_ids)
+        if len(comparisons) != len(set(role_ids)):
+            return jsonify({"message": "One or more career roles were not found"}), 404
+        return jsonify({
+            "calculation": "Matched required skills / total required skills × 100",
+            "comparisons": comparisons,
+            "recommended_role": comparisons[0] if comparisons else None
+        }), 200
+    except mysql.connector.Error:
+        return jsonify({"message": "Unable to compare career paths"}), 500

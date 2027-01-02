@@ -14,6 +14,8 @@ from routes.analysis import analysis_bp
 from routes.progress import progress_bp
 from routes.dashboard import dashboard_bp
 from routes.ai import ai_bp
+from routes.career import career_bp
+from routes.interviews import interviews_bp
 
 
 # ==========================================
@@ -140,6 +142,16 @@ app.register_blueprint(
 
 app.register_blueprint(
     ai_bp,
+    url_prefix="/api"
+)
+
+app.register_blueprint(
+    career_bp,
+    url_prefix="/api"
+)
+
+app.register_blueprint(
+    interviews_bp,
     url_prefix="/api"
 )
 

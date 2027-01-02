@@ -7,6 +7,8 @@ import Roles from './pages/Roles'
 import Analysis from './pages/Analysis'
 import Progress from './pages/Progress'
 import AIWorkspace from './pages/AIWorkspace'
+import CareerComparison from './pages/CareerComparison'
+import InterviewPreparation from './pages/InterviewPreparation'
 
 function ProtectedRoute({ children }) {
   return localStorage.getItem('skillbridge_token') ? children : <Navigate to="/login" replace />
@@ -24,6 +26,8 @@ export default function App() {
         <Route path="/analysis" element={<Analysis />} />
         <Route path="/progress" element={<Progress />} />
         <Route path="/ai" element={<AIWorkspace />} />
+        <Route path="/career-comparison" element={<CareerComparison />} />
+        <Route path="/interview" element={<InterviewPreparation />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
