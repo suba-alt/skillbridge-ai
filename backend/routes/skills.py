@@ -7,6 +7,46 @@ import mysql.connector
 skills_bp = Blueprint("skills", __name__)
 
 
+@skills_bp.route("/student/skills/<int:skill_id>", methods=["DELETE"])
+@jwt_required()
+def delete_student_skill(skill_id):
+    user_id = int(get_jwt_identity())
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            DELETE FROM student_skills
+            WHERE user_id = %s AND skill_id = %s
+            """,
+            (user_id, skill_id)
+        )
+        if cursor.rowcount == 0:
+            return jsonify({
+                "status": "error",
+                "message": "Student skill not found"
+            }), 404
+        conn.commit()
+        return jsonify({
+            "status": "success",
+            "message": "Student skill deleted"
+        }), 200
+    except mysql.connector.Error:
+        if conn:
+            conn.rollback()
+        return jsonify({
+            "status": "error",
+            "message": "Unable to delete student skill"
+        }), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn and conn.is_connected():
+            conn.close()
+
+
 # ==========================================
 # HELPER: VALIDATE STUDENT SKILLS
 # ==========================================

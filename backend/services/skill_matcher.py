@@ -26,6 +26,7 @@ def calculate_skill_match(required_skills, student_skills):
 
     return {
         "match_percentage": percentage,
+        "total_required": total,
         "matched_skills": matched,
         "missing_skills": missing
     }

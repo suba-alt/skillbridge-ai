@@ -83,9 +83,9 @@ def profile():
                     (user_id, career_interests, target_role_id, learning_preferences)
                 VALUES (%s, %s, %s, %s)
                 ON DUPLICATE KEY UPDATE
-                    career_interests = VALUES(career_interests),
-                    target_role_id = VALUES(target_role_id),
-                    learning_preferences = VALUES(learning_preferences)
+                    career_interests = COALESCE(VALUES(career_interests), career_interests),
+                    target_role_id = COALESCE(VALUES(target_role_id), target_role_id),
+                    learning_preferences = COALESCE(VALUES(learning_preferences), learning_preferences)
                 """,
                 (user_id, career_interests, target_role_id, learning_preferences)
             )
@@ -291,10 +291,11 @@ def weekly_goals():
                 SELECT COALESCE(SUM(duration_hours), 0) AS completed_hours
                 FROM learning_activity
                 WHERE user_id = %s
+                  AND goal_id = %s
                   AND activity_date >= %s
                   AND activity_date < DATE_ADD(%s, INTERVAL 7 DAY)
                 """,
-                (user_id, goal["week_start"], goal["week_start"])
+                (user_id, goal["id"], goal["week_start"], goal["week_start"])
             )
             goal["completed_hours"] = cursor.fetchone()["completed_hours"]
             goal["completion_percentage"] = (
@@ -323,6 +324,7 @@ def record_activity():
     duration_hours = data.get("duration_hours")
     source_type = data.get("source_type")
     source_id = data.get("source_id")
+    goal_id = data.get("goal_id")
     if activity_type not in {"Learning", "Practice", "Review"}:
         return jsonify({"message": "Invalid learning activity type"}), 400
     if skill_id is not None and (isinstance(skill_id, bool) or not isinstance(skill_id, int) or skill_id <= 0):
@@ -336,22 +338,48 @@ def record_activity():
         return jsonify({"message": "duration_hours must be between 0 and 24"}), 400
     if not isinstance(source_type, str) or len(source_type) > 40:
         return jsonify({"message": "Valid source_type is required"}), 400
+    if goal_id is not None:
+        if isinstance(goal_id, bool) or not isinstance(goal_id, int) or goal_id <= 0:
+            return jsonify({"message": "Valid goal_id is required"}), 400
 
     conn = None
     cursor = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        if goal_id is not None:
+            cursor.execute(
+                """
+                SELECT id FROM weekly_goals
+                WHERE id = %s AND user_id = %s
+                """,
+                (goal_id, user_id)
+            )
+            if cursor.fetchone() is None:
+                return jsonify({"message": "Weekly goal not found"}), 404
+            if skill_id is not None:
+                cursor.execute(
+                    """
+                    SELECT id FROM weekly_goal_skills
+                    WHERE goal_id = %s AND user_id = %s AND skill_id = %s
+                    """,
+                    (goal_id, user_id, skill_id)
+                )
+                if cursor.fetchone() is None:
+                    return jsonify({
+                        "message": "Skill is not part of the selected weekly goal"
+                    }), 400
         cursor.execute(
             """
             INSERT IGNORE INTO learning_activity
-                (user_id, skill_id, activity_type, activity_date,
+                (user_id, skill_id, goal_id, activity_type, activity_date,
                  duration_hours, source_type, source_id)
-            VALUES (%s, %s, %s, CURRENT_DATE, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, CURRENT_DATE, %s, %s, %s)
             """,
             (
                 user_id,
                 skill_id,
+                goal_id,
                 activity_type,
                 duration_hours,
                 source_type,

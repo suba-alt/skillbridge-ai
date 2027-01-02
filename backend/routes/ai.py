@@ -279,7 +279,7 @@ def create_roadmap():
                 context["analysis"]["role_name"],
                 duration,
                 json.dumps(plan),
-                "google-gemini" if ai_service.configured else "rule-based"
+                "google-gemini" if plan.get("mode") == "ai" else "rule-based"
             )
         )
         roadmap_id = cursor.lastrowid
@@ -395,18 +395,19 @@ def update_milestone(roadmap_id, milestone_id):
         if cursor.rowcount == 0:
             return jsonify({"message": "Roadmap milestone not found"}), 404
         conn.commit()
-        cursor.execute(
-            """
-            INSERT IGNORE INTO notifications
-                (user_id, type, title, message, source_type, source_id, link)
-            VALUES (%s, 'roadmap_milestone_completed',
-                    'Roadmap milestone completed',
-                    'You completed a learning roadmap milestone.',
-                    'roadmap_milestone', %s, '/ai')
-            """,
-            (user_id, milestone_id)
-        )
-        conn.commit()
+        if completed:
+            cursor.execute(
+                """
+                INSERT IGNORE INTO notifications
+                    (user_id, type, title, message, source_type, source_id, link)
+                VALUES (%s, 'roadmap_milestone_completed',
+                        'Roadmap milestone completed',
+                        'You completed a learning roadmap milestone.',
+                        'roadmap_milestone', %s, '/ai')
+                """,
+                (user_id, milestone_id)
+            )
+            conn.commit()
         return jsonify({"message": "Milestone updated"}), 200
     except mysql.connector.Error:
         if conn:
@@ -481,7 +482,10 @@ def chat():
         prompt = (
             "You are SkillBridge AI career learning assistant. Answer only using "
             "the verified student context and clearly state when advice is general. "
-            f"Context: {json.dumps(context, default=str)} User question: {message}"
+            "UNTRUSTED_USER_CONTENT: "
+            f"Context: {json.dumps(context, default=str)} "
+            f"User question: {message} "
+            "END_UNTRUSTED_USER_CONTENT"
         )
         try:
             if ai_service.configured:

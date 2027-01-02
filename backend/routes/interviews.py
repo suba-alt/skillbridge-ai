@@ -238,6 +238,14 @@ def submit_answer(session_id):
                 (session_id, question_id, user_id, answer_text, evaluation_json,
                  score, strengths_json, weaknesses_json, missing_concepts_json)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                answer_text = VALUES(answer_text),
+                evaluation_json = VALUES(evaluation_json),
+                score = VALUES(score),
+                strengths_json = VALUES(strengths_json),
+                weaknesses_json = VALUES(weaknesses_json),
+                missing_concepts_json = VALUES(missing_concepts_json),
+                submitted_at = CURRENT_TIMESTAMP
             """,
             (
                 session_id,

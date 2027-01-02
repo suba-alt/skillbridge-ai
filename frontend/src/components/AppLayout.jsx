@@ -22,16 +22,20 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
   const navigate = useNavigate()
   const user = readStoredJson('skillbridge_user')
 
   useEffect(() => {
     let active = true
+    setNotificationError('')
     api.get('/api/product/notifications')
       .then(({ data }) => {
         if (active) setNotifications(data.notifications || [])
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setNotificationError('Notifications could not be loaded.')
+      })
     return () => { active = false }
   }, [])
 
@@ -44,6 +48,13 @@ export default function AppLayout() {
       ))
     } catch {
       // Keep the notification visible when marking it read fails.
+    }
+
+    const retryNotifications = () => {
+      setNotificationError('')
+      api.get('/api/product/notifications')
+        .then(({ data }) => setNotifications(data.notifications || []))
+        .catch(() => setNotificationError('Notifications could not be loaded.'))
     }
   }
 
@@ -89,7 +100,7 @@ export default function AppLayout() {
               <Bell size={18} />
               {notifications.some((item) => !item.is_read) && <span className="notification-dot" />}
             </button>
-            {notificationsOpen && <div className="notification-popover"><div className="notification-heading"><strong>Notifications</strong><span>{notifications.filter((item) => !item.is_read).length} unread</span></div>{notifications.length ? notifications.map((item) => <button key={item.id} className={item.is_read ? 'notification-item read' : 'notification-item'} onClick={() => markRead(item)}>{item.title}<span>{item.message}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></button>) : <p>No new notifications.</p>}</div>}
+            {notificationsOpen && <div className="notification-popover"><div className="notification-heading"><strong>Notifications</strong><span>{notifications.filter((item) => !item.is_read).length} unread</span></div>{notificationError ? <div className="notification-error"><p>{notificationError}</p><button className="button secondary small" onClick={retryNotifications}>Retry</button></div> : notifications.length ? notifications.map((item) => <button key={item.id} className={item.is_read ? 'notification-item read' : 'notification-item'} onClick={() => markRead(item)}>{item.title}<span>{item.message}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></button>) : <p>No new notifications.</p>}</div>}
           </div>
           <div className="topbar-status"><span className="live-dot" /><span>Workspace ready</span></div>
         </header>

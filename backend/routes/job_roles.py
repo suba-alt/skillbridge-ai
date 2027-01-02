@@ -1,10 +1,25 @@
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from database import get_connection
 from validation import clean_string
 import mysql.connector
 
 job_roles_bp = Blueprint("job_roles", __name__)
+
+
+def require_admin(user_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT is_admin FROM users WHERE id = %s",
+            (user_id,)
+        )
+        row = cursor.fetchone()
+        return bool(row and row[0])
+    finally:
+        cursor.close()
+        conn.close()
 
 # GET ALL JOB ROLES
 @job_roles_bp.route("/", methods=["GET"])
@@ -129,7 +144,13 @@ def add_job_role():
       400:
         description: Missing role name
     """
+
     conn = None
+    if not require_admin(int(get_jwt_identity())):
+        return jsonify({
+            "success": False,
+            "message": "Administrator access required"
+        }), 403
 
     try:
         data = request.get_json(silent=True) or {}
@@ -222,7 +243,13 @@ def update_job_role(role_id):
       404:
         description: Job role not found
     """
+
     conn = None
+    if not require_admin(int(get_jwt_identity())):
+        return jsonify({
+            "success": False,
+            "message": "Administrator access required"
+        }), 403
 
     try:
         data = request.get_json(silent=True) or {}
@@ -307,7 +334,13 @@ def delete_job_role(role_id):
       404:
         description: Job role not found
     """
+
     conn = None
+    if not require_admin(int(get_jwt_identity())):
+        return jsonify({
+            "success": False,
+            "message": "Administrator access required"
+        }), 403
 
     try:
         conn = get_connection()

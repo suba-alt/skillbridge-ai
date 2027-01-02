@@ -72,17 +72,38 @@ def get_dashboard():
         )
         latest_analysis = cursor.fetchone()
 
+        cursor.execute(
+            """
+            SELECT up.target_role_id, jr.role_name
+            FROM user_profiles up
+            LEFT JOIN job_roles jr ON jr.id = up.target_role_id
+            WHERE up.user_id = %s
+            """,
+            (user_id,)
+        )
+        profile = cursor.fetchone()
+
         required_skills = []
         matched_skills = []
         missing_skills = []
         selected_role = None
 
-        if latest_analysis:
+        selected_role_id = (
+            latest_analysis["role_id"] if latest_analysis
+            else profile["target_role_id"] if profile else None
+        )
+        selected_role_name = (
+            latest_analysis["role_name"] if latest_analysis
+            else profile["role_name"] if profile else None
+        )
+
+        if selected_role_id:
             selected_role = {
-                "role_id": latest_analysis["role_id"],
-                "role_name": latest_analysis["role_name"],
-                "analysis_id": latest_analysis["analysis_id"],
-                "analyzed_at": latest_analysis["created_at"]
+                "role_id": selected_role_id,
+                "role_name": selected_role_name,
+                "analysis_id": latest_analysis["analysis_id"] if latest_analysis else None,
+                "analyzed_at": latest_analysis["created_at"] if latest_analysis else None,
+                "source": "analysis" if latest_analysis else "profile"
             }
 
             cursor.execute(
@@ -95,7 +116,7 @@ def get_dashboard():
                 WHERE rs.role_id = %s
                 ORDER BY s.skill_name
                 """,
-                (latest_analysis["role_id"],)
+                (selected_role_id,)
             )
             required_skills = cursor.fetchall()
 

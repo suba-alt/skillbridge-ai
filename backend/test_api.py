@@ -5,6 +5,7 @@ import mysql.connector
 from flask_jwt_extended import create_access_token
 
 from app import app
+from services.skill_matcher import calculate_skill_match
 
 
 class FakeCursor:
@@ -48,10 +49,18 @@ class FakeConnection:
 
 
 class DashboardCursor:
-    def __init__(self, student_skills=None, progress=None, analysis=None, required=None):
+    def __init__(
+        self,
+        student_skills=None,
+        progress=None,
+        analysis=None,
+        profile=None,
+        required=None
+    ):
         self.student_skills = student_skills or []
         self.progress = progress or []
         self.analysis = analysis
+        self.profile = profile
         self.required = required or []
         self.query_index = 0
         self.executed = []
@@ -65,13 +74,15 @@ class DashboardCursor:
             return self.student_skills
         if self.query_index == 2:
             return self.progress
-        if self.query_index == 4:
+        if self.query_index == 5:
             return self.required
         return []
 
     def fetchone(self):
         if self.query_index == 3:
             return self.analysis
+        if self.query_index == 4:
+            return self.profile
         return None
 
     def close(self):
@@ -92,6 +103,20 @@ class SkillBridgeAPITestCase(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["status"], "success")
+
+    def test_skill_matcher_includes_total_required(self):
+        result = calculate_skill_match(
+            [
+                {"skill_id": 1, "skill_name": "Python"},
+                {"skill_id": 2, "skill_name": "Java"}
+            ],
+            [{"skill_id": 1, "skill_name": "Python"}]
+        )
+
+        self.assertEqual(result["total_required"], 2)
+        self.assertEqual(result["match_percentage"], 50)
+        self.assertEqual(len(result["matched_skills"]), 1)
+        self.assertEqual(len(result["missing_skills"]), 1)
 
     def test_health(self):
         response = self.client.get("/api/health")
@@ -227,6 +252,50 @@ class SkillBridgeAPITestCase(unittest.TestCase):
             "name": "Alex Morgan",
             "email": "alex@example.com"
         })
+
+    @patch("routes.skills.get_connection")
+    def test_delete_student_skill_is_user_scoped(self, get_connection):
+        get_connection.return_value = FakeConnection(
+            cursor=FakeCursor(fetchone=None)
+        )
+
+        response = self.client.delete(
+            "/api/student/skills/1",
+            headers=self.auth_headers()
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["message"],
+            "Student skill deleted"
+        )
+
+    @patch("routes.job_roles.require_admin", return_value=False)
+    def test_job_role_mutation_requires_admin(self, require_admin):
+        response = self.client.post(
+            "/api/job-roles/",
+            headers=self.auth_headers(),
+            json={"role_name": "Unauthorized Role"}
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    @patch("routes.job_roles.require_admin", return_value=True)
+    @patch("routes.job_roles.get_connection")
+    def test_job_role_mutation_allows_admin(
+        self,
+        get_connection,
+        require_admin
+    ):
+        get_connection.return_value = FakeConnection()
+
+        response = self.client.post(
+            "/api/job-roles/",
+            headers=self.auth_headers(),
+            json={"role_name": "Authorized Role"}
+        )
+
+        self.assertEqual(response.status_code, 201)
 
     def test_student_skills_requires_authentication(self):
         response = self.client.get("/api/student/skills")
@@ -385,6 +454,7 @@ class SkillBridgeAPITestCase(unittest.TestCase):
         self.assertEqual(cursor.executed[0][1], (1,))
         self.assertEqual(cursor.executed[1][1], (1,))
         self.assertEqual(cursor.executed[2][1], (1,))
+        self.assertEqual(cursor.executed[3][1], (1,))
 
 
 if __name__ == "__main__":

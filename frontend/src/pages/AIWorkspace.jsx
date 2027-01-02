@@ -97,8 +97,9 @@ export default function AIWorkspace() {
     setError('')
     const text = message.trim()
     setMessage('')
+    const pendingId = `pending-${Date.now()}`
     setMessages((current) => [...current, {
-      id: `pending-${Date.now()}`,
+      id: pendingId,
       role: 'user',
       content: text,
       provider: 'pending'
@@ -106,7 +107,7 @@ export default function AIWorkspace() {
     try {
       const { data } = await api.post('/api/ai/chat', { message: text })
       setMessages((current) => [
-        ...current.filter((item) => item.role !== 'pending'),
+        ...current.filter((item) => item.id !== pendingId),
         {
           id: `assistant-${Date.now()}`,
           role: 'assistant',
@@ -115,6 +116,7 @@ export default function AIWorkspace() {
         }
       ])
     } catch (err) {
+      setMessages((current) => current.filter((item) => item.id !== pendingId))
       setError(getErrorMessage(err, 'Unable to send message'))
     } finally {
       setWorking('')
